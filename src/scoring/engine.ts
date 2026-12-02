@@ -100,7 +100,9 @@ function pickSpecies(args: SlotArgs): SpeciesPick | null {
   for (const species of Object.keys(dataset.species)) {
     const mon = dataset.species[species];
     if (settings.fullyEvolvedOnly && mon.hasEvos) continue;
-    if (!settings.legendary && mon.legendary) continue;
+    if (!settings.restricted && mon.restricted) continue;
+    if (!settings.subLegendary && mon.subLegendary) continue;
+    if (!settings.ultraBeast && mon.ultraBeast) continue;
     if (!settings.mythical && mon.mythical) continue;
     if (bstOf(mon) > 600 && species !== 'Regigigas' && species !== 'Slaking') continue;
     pool.push({ species });

@@ -24,7 +24,9 @@ const base: Settings = {
   doubles: true,
   target: 55,
   fullyEvolvedOnly: false,
-  legendary: true,
+  restricted: true,
+  subLegendary: true,
+  ultraBeast: true,
   mythical: true,
   itemClause: true,
   uniqueAcrossBoxes: true,
@@ -172,16 +174,20 @@ test('two boxes do not share species when uniqueness is on', () => {
   assert.equal(new Set(species).size, species.length);
 });
 
-test('legendaries and mythicals are excluded unless allowed', () => {
-  const [box] = generate({ ...base, size: 20, legendary: false, mythical: false }, dataset);
+test('each legendary class is excluded unless allowed', () => {
+  const off = { restricted: false, subLegendary: false, ultraBeast: false, mythical: false };
+  const [box] = generate({ ...base, size: 20, ...off }, dataset);
   assert.equal(box.mons.length, 20);
   for (const mon of box.mons) {
     const data = dataset.species[mon.species];
-    assert.equal(Boolean(data.legendary), false, `${mon.species} is legendary`);
-    assert.equal(Boolean(data.mythical), false, `${mon.species} is mythical`);
+    assert.equal(
+      Boolean(data.restricted || data.subLegendary || data.ultraBeast || data.mythical),
+      false,
+      `${mon.species} is a legendary of some class`,
+    );
   }
 
-  const [withLegends] = generate({ ...base, size: 20, legendary: true, mythical: true }, dataset);
+  const [withLegends] = generate({ ...base, size: 20 }, dataset);
   assert.equal(withLegends.mons.length, 20);
 });
 

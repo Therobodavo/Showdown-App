@@ -16,7 +16,9 @@ export function defaultSettings(): Settings {
     doubles: true,
     target: DEFAULT_TARGET,
     fullyEvolvedOnly: false,
-    legendary: true,
+    restricted: true,
+    subLegendary: true,
+    ultraBeast: true,
     mythical: true,
     itemClause: true,
     uniqueAcrossBoxes: true,
@@ -79,7 +81,11 @@ export function parseSettings(hash: string): Settings {
     doubles: params.get('fmt') !== 's',
     target: clamp(number('t', DEFAULT_TARGET), 40, 70),
     fullyEvolvedOnly: flag('fe', false),
-    legendary: flag('lg', true),
+    // `lg=0` predates the split into four classes and turns off the three that are
+    // legendary; `my=0` was already just mythicals.
+    restricted: flag('rl', flag('lg', true)),
+    subLegendary: flag('sl', flag('lg', true)),
+    ultraBeast: flag('ub', flag('lg', true)),
     mythical: flag('my', true),
     itemClause: flag('ic', true),
     uniqueAcrossBoxes: flag('uq', true),
@@ -99,7 +105,9 @@ export function serializeSettings(settings: Settings): string {
   if (!settings.doubles) params.set('fmt', 's');
   if (settings.target !== DEFAULT_TARGET) params.set('t', String(settings.target));
   if (settings.fullyEvolvedOnly) params.set('fe', '1');
-  if (!settings.legendary) params.set('lg', '0');
+  if (!settings.restricted) params.set('rl', '0');
+  if (!settings.subLegendary) params.set('sl', '0');
+  if (!settings.ultraBeast) params.set('ub', '0');
   if (!settings.mythical) params.set('my', '0');
   if (!settings.itemClause) params.set('ic', '0');
   if (!settings.uniqueAcrossBoxes) params.set('uq', '0');

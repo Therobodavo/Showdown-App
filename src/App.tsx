@@ -380,14 +380,26 @@ export default function App() {
             onChange={(fullyEvolvedOnly) => update({ fullyEvolvedOnly })}
           />
           <Toggle
-            label="Legendaries"
-            hint="Allow restricted and sub legendaries, and Ultra Beasts"
-            checked={settings.legendary}
-            onChange={(legendary) => update({ legendary })}
+            label="Restricted legends"
+            hint="Box legends: Mewtwo, Rayquaza, Zacian, Koraidon"
+            checked={settings.restricted}
+            onChange={(restricted) => update({ restricted })}
+          />
+          <Toggle
+            label="Sub-legendaries"
+            hint="Lesser legends: the birds, the lake trio, Heatran, Landorus"
+            checked={settings.subLegendary}
+            onChange={(subLegendary) => update({ subLegendary })}
+          />
+          <Toggle
+            label="Ultra Beasts"
+            hint="Nihilego, Buzzwole, Xurkitree and the rest"
+            checked={settings.ultraBeast}
+            onChange={(ultraBeast) => update({ ultraBeast })}
           />
           <Toggle
             label="Mythicals"
-            hint="Allow mythicals like Mew, Jirachi and Zarude"
+            hint="Event-only mons: Mew, Jirachi, Arceus, Zarude"
             checked={settings.mythical}
             onChange={(mythical) => update({ mythical })}
           />

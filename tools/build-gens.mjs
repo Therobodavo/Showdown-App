@@ -72,10 +72,10 @@ for (const name of Object.keys(gen6.species)) {
   }
 
   // Owen's dump predates the tags, so they are added from the same source here.
-  const legendary = legendaryOf(mon) || undefined;
-  const mythical = mythicalOf(mon) || undefined;
-  if (gen6.species[name].legendary !== legendary || gen6.species[name].mythical !== mythical) {
-    gen6.species[name] = { ...gen6.species[name], legendary, mythical };
+  const flags = legendaryFlags(mon);
+  const entry = gen6.species[name];
+  if (Object.entries(flags).some(([key, value]) => entry[key] !== value)) {
+    gen6.species[name] = { ...entry, ...flags };
     tagged += 1;
   }
 }
@@ -95,17 +95,16 @@ function encode(value) {
   return JSON.stringify(value);
 }
 
-function legendaryOf(mon) {
+// The four classes are separate settings, so they're separate flags. Only written
+// when true, so the common case costs nothing.
+function legendaryFlags(mon) {
   const tags = mon.tags ?? [];
-  // Ultra Beasts sit with the legends in practice: no evolution, no breeding, one
-  // per run. Paradox mons are not included — they breed and evolve normally.
-  return (
-    tags.includes('Restricted Legendary') || tags.includes('Sub-Legendary') || tags.includes('Ultra Beast')
-  );
-}
-
-function mythicalOf(mon) {
-  return (mon.tags ?? []).includes('Mythical');
+  return {
+    restricted: tags.includes('Restricted Legendary') || undefined,
+    subLegendary: tags.includes('Sub-Legendary') || undefined,
+    ultraBeast: tags.includes('Ultra Beast') || undefined,
+    mythical: tags.includes('Mythical') || undefined,
+  };
 }
 
 for (const num of GENERATIONS) {
@@ -172,9 +171,7 @@ for (const num of GENERATIONS) {
       abilities: [mon.abilities[0] ?? '', mon.abilities[1] ?? '', mon.abilities.H ?? ''],
       baseStats: { ...mon.baseStats },
       hasEvos: Boolean(mon.evos?.length),
-      // Only written when true, so the common case costs nothing.
-      legendary: legendaryOf(mon) || undefined,
-      mythical: mythicalOf(mon) || undefined,
+      ...legendaryFlags(mon),
     };
 
     pending += 1;

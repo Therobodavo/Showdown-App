@@ -7,9 +7,13 @@ export interface SpeciesData {
   abilities: [string, string, string];
   baseStats: { hp: number; atk: number; def: number; spa: number; spd: number; spe: number };
   hasEvos: boolean;
-  /** Restricted/sub legendaries and Ultra Beasts. Absent when false. */
-  legendary?: boolean;
-  /** Mythicals. Absent when false. */
+  /** Box legends like Mewtwo and Zacian. Absent when false. */
+  restricted?: boolean;
+  /** Lesser legends like Articuno and Heatran. Absent when false. */
+  subLegendary?: boolean;
+  /** Ultra Beasts. Absent when false. */
+  ultraBeast?: boolean;
+  /** Event-only mythicals like Mew and Jirachi. Absent when false. */
   mythical?: boolean;
 }
 
@@ -88,9 +92,10 @@ export interface Settings {
   doubles: boolean;
   target: number;
   fullyEvolvedOnly: boolean;
-  /** Allow restricted/sub legendaries and Ultra Beasts in the pool. */
-  legendary: boolean;
-  /** Allow mythicals in the pool. */
+  /** Which legendary classes the pool may draw from. */
+  restricted: boolean;
+  subLegendary: boolean;
+  ultraBeast: boolean;
   mythical: boolean;
   /** Never hand the same item to two mons in one box. */
   itemClause: boolean;
