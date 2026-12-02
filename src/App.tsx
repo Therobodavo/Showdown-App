@@ -213,7 +213,19 @@ function FiltersMenu({ settings, update }: {
           <>
             <div className="dropdown-backdrop" onClick={() => setOpen(false)} />
             <div className="dropdown-menu filters">
-              <p className="filter-section">Box rules</p>
+              {/* One switch for the whole panel: it reveals ranges on both the
+                  legendary classes below it and the gimmicks further down, so it
+                  belongs above both of them rather than tucked into one section. */}
+              <div className="filters-head">
+                <p className="filter-section">Box rules</p>
+                <button
+                  type="button"
+                  className="advanced-toggle"
+                  onClick={() => setAdvanced((was) => !was)}
+                >
+                  {advanced ? 'simple' : 'advanced'}
+                </button>
+              </div>
               <Toggle
                 label="Unique items"
                 hint="Never give two mons in a box the same item (lets the ruleset keep Item Clause)"
@@ -267,16 +279,7 @@ function FiltersMenu({ settings, update }: {
                 onChange={(mythical) => update({ legendary: { ...settings.legendary, mythical } })}
               />
 
-              <p className="filter-section">
-                Gimmicks
-                <button
-                  type="button"
-                  className="advanced-toggle"
-                  onClick={() => setAdvanced((was) => !was)}
-                >
-                  {advanced ? 'simple' : 'advanced'}
-                </button>
-              </p>
+              <p className="filter-section">Gimmicks</p>
               <GimmickRow
                 label="Mega Evolution"
                 hint="Drafted as the base species holding its Mega stone. Only one can Mega Evolve per battle."
