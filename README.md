@@ -29,7 +29,9 @@ If that URL 404s, GitHub Pages hasn't been enabled for the repo yet — see
 
 ## What you can adjust
 
-Every control is part of the link. Change anything and the URL updates itself.
+Every control is part of the link. Settings take effect when you press **generate** (the
+bar shows *settings changed* until you do), and the URL always describes the box that is
+on screen — so a copied link reproduces exactly what you see.
 
 | Setting | URL param | Default |
 | --- | --- | --- |

@@ -77,6 +77,14 @@ button {
 button:hover { border-color: #3d475a; }
 button.copy { border-color: #4a4527; background: #26210f; color: var(--accent); }
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+button:disabled { opacity: 0.5; cursor: default; }
+
+.dirty {
+  color: var(--accent);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
 button.ghost { color: var(--muted); }
 button.reroll { font-size: 12px; padding: 3px 8px; color: var(--muted); }
 

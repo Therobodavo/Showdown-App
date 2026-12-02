@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import dataUrl from './data/gen6.json?url';
 import type { Dataset, DraftBox, DraftMon, Settings } from './data/types.ts';
 import { MAX_SIZE, MIN_SIZE, parseSettings, serializeSettings, shareUrl } from './config.ts';
@@ -70,17 +70,6 @@ function Toggle({ label, hint, checked, onChange }: {
       <span>{label}</span>
     </label>
   );
-}
-
-/** Generation is a few hundred ms of arithmetic; wait for the user to stop
- *  fiddling before running it. */
-function useDebounced<T>(value: T, delay: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), delay);
-    return () => window.clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
 }
 
 function NumberField({ value, min, max, onChange }: {
@@ -213,10 +202,13 @@ export default function App() {
 
   const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
 
+  // The URL describes the box that is on screen, not whatever is being edited,
+  // so a copied link always reproduces what the sender is looking at.
   useEffect(() => {
-    const hash = `#${serializeSettings(settings)}`;
+    if (!generated) return;
+    const hash = `#${serializeSettings(generated.settings)}`;
     if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
-  }, [settings]);
+  }, [generated]);
 
   useEffect(() => {
     if (!toast) return;
@@ -224,19 +216,30 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const generationSettings = useDebounced(settings, 220);
-  const boxes = useMemo(
-    () => (dataset ? generate(generationSettings, dataset) : []),
-    [dataset, generationSettings],
-  );
+  const [generated, setGenerated] = useState<{ settings: Settings; boxes: DraftBox[] } | null>(null);
+  const initialised = useRef(false);
+
+  const regenerate = (next: Settings) => {
+    if (!dataset) return;
+    setSettings(next);
+    setGenerated({ settings: next, boxes: generate(next, dataset) });
+  };
+
+  // One box on first load, so a shared link shows something straight away.
+  // After that, settings only take effect when an action asks for a box.
+  useEffect(() => {
+    if (!dataset || initialised.current) return;
+    initialised.current = true;
+    setGenerated({ settings, boxes: generate(settings, dataset) });
+  }, [dataset, settings]);
+
+  const dirty = generated !== null && serializeSettings(generated.settings) !== serializeSettings(settings);
 
   const reroll = (slot: number) => {
-    setSettings((current) => {
-      const salts = [...current.salts];
-      while (salts.length <= slot) salts.push(0);
-      salts[slot] += 1;
-      return { ...current, salts };
-    });
+    const salts = [...settings.salts];
+    while (salts.length <= slot) salts.push(0);
+    salts[slot] += 1;
+    regenerate({ ...settings, salts });
   };
 
   return (
@@ -256,13 +259,20 @@ export default function App() {
               spellCheck={false}
             />
           </label>
-          <button type="button" className="primary" onClick={() => update({ run: settings.run + 1 })}>
+          <button
+            type="button"
+            className="primary"
+            disabled={!dataset}
+            onClick={() => regenerate({ ...settings, run: settings.run + 1 })}
+          >
             generate
           </button>
+          {dirty && <span className="dirty">settings changed</span>}
           <button
             type="button"
             className="ghost"
-            onClick={() => update({ seed: randomSeed(), run: 0 })}
+            disabled={!dataset}
+            onClick={() => regenerate({ ...settings, seed: randomSeed(), run: 0 })}
           >
             randomize seed
           </button>
@@ -351,8 +361,18 @@ export default function App() {
       {error && <p className="error">Could not load the dataset: {error}</p>}
       {!dataset && !error && <p className="loading">Loading Gen 6 data…</p>}
 
-      {boxes.map((box) => (
-        <BoxPanel key={box.label} box={box} settings={settings} onCopied={setToast} onReroll={reroll} />
+      {dataset && !generated && <p className="loading">Press generate to roll a box.</p>}
+
+      {/* Each box is rendered with the settings it was generated from, so the
+          challenge string always matches what is on screen. */}
+      {generated?.boxes.map((box) => (
+        <BoxPanel
+          key={box.label}
+          box={box}
+          settings={generated.settings}
+          onCopied={setToast}
+          onReroll={reroll}
+        />
       ))}
 
       <footer className="note">
