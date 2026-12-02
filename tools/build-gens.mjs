@@ -48,6 +48,32 @@ function mergeScores(base, more) {
   return merged;
 }
 
+// Owen's Gen 6 extraction predates these rules and still contains a form like
+// Giratina-Origin, which only exists while holding the Griseous Orb. Apply the
+// same filter so every generation means the same thing by "a mon you can draft".
+const gen6Dex = gens.get(6);
+let dropped = 0;
+for (const name of Object.keys(gen6.species)) {
+  const mon = gen6Dex.species.get(name);
+  const draftable =
+    mon &&
+    !mon.isNonstandard &&
+    !mon.battleOnly &&
+    mon.forme !== 'Gmax' &&
+    !/-Totem$/.test(name) &&
+    !mon.requiredItem &&
+    !mon.requiredItems?.length;
+  if (!draftable) {
+    delete gen6.species[name];
+    delete gen6.learnsets[name];
+    dropped += 1;
+  }
+}
+if (dropped > 0) {
+  writeFileSync(path.join(outDir, 'gen6.json'), JSON.stringify(gen6));
+  console.log(`cleaned src/data/gen6.json: dropped ${dropped} non-draftable form(s)`);
+}
+
 const scores = mergeScores(gen6.scores, extra);
 writeFileSync(path.join(outDir, 'scoring.json'), JSON.stringify(scores));
 console.log(
@@ -110,6 +136,12 @@ for (const num of GENERATIONS) {
     if (mon.battleOnly) continue;
     if (mon.forme === 'Gmax') continue;
     if (/-Totem$/.test(mon.name)) continue;
+    // Forms that only exist while holding a specific item — Arceus plates,
+    // Silvally memories, Giratina-Origin, Zacian-Crowned, Ogerpon's masks. The box
+    // hands out random items, so the form and the item would contradict each
+    // other. Rotom's appliances and the Calyrex fusions use key items, not held
+    // ones, so they stay.
+    if (mon.requiredItem || mon.requiredItems?.length) continue;
 
     species[mon.name] = {
       num: mon.num,
