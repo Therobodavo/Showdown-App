@@ -379,6 +379,18 @@ export default function App() {
             checked={settings.fullyEvolvedOnly}
             onChange={(fullyEvolvedOnly) => update({ fullyEvolvedOnly })}
           />
+          <Toggle
+            label="Legendaries"
+            hint="Allow restricted and sub legendaries, and Ultra Beasts"
+            checked={settings.legendary}
+            onChange={(legendary) => update({ legendary })}
+          />
+          <Toggle
+            label="Mythicals"
+            hint="Allow mythicals like Mew, Jirachi and Zarude"
+            checked={settings.mythical}
+            onChange={(mythical) => update({ mythical })}
+          />
         </div>
 
         {settings.boxes === 2 && (

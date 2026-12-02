@@ -7,6 +7,10 @@ export interface SpeciesData {
   abilities: [string, string, string];
   baseStats: { hp: number; atk: number; def: number; spa: number; spd: number; spe: number };
   hasEvos: boolean;
+  /** Restricted/sub legendaries and Ultra Beasts. Absent when false. */
+  legendary?: boolean;
+  /** Mythicals. Absent when false. */
+  mythical?: boolean;
 }
 
 export interface MoveData {
@@ -84,6 +88,10 @@ export interface Settings {
   doubles: boolean;
   target: number;
   fullyEvolvedOnly: boolean;
+  /** Allow restricted/sub legendaries and Ultra Beasts in the pool. */
+  legendary: boolean;
+  /** Allow mythicals in the pool. */
+  mythical: boolean;
   /** Never hand the same item to two mons in one box. */
   itemClause: boolean;
   /** Keep the two boxes free of duplicate species. */

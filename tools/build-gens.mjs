@@ -53,6 +53,7 @@ function mergeScores(base, more) {
 // same filter so every generation means the same thing by "a mon you can draft".
 const gen6Dex = gens.get(6);
 let dropped = 0;
+let tagged = 0;
 for (const name of Object.keys(gen6.species)) {
   const mon = gen6Dex.species.get(name);
   const draftable =
@@ -67,11 +68,20 @@ for (const name of Object.keys(gen6.species)) {
     delete gen6.species[name];
     delete gen6.learnsets[name];
     dropped += 1;
+    continue;
+  }
+
+  // Owen's dump predates the tags, so they are added from the same source here.
+  const legendary = legendaryOf(mon) || undefined;
+  const mythical = mythicalOf(mon) || undefined;
+  if (gen6.species[name].legendary !== legendary || gen6.species[name].mythical !== mythical) {
+    gen6.species[name] = { ...gen6.species[name], legendary, mythical };
+    tagged += 1;
   }
 }
-if (dropped > 0) {
+if (dropped > 0 || tagged > 0) {
   writeFileSync(path.join(outDir, 'gen6.json'), JSON.stringify(gen6));
-  console.log(`cleaned src/data/gen6.json: dropped ${dropped} non-draftable form(s)`);
+  console.log(`updated src/data/gen6.json: ${dropped} form(s) dropped, ${tagged} species tagged`);
 }
 
 const scores = mergeScores(gen6.scores, extra);
@@ -83,6 +93,19 @@ console.log(
 
 function encode(value) {
   return JSON.stringify(value);
+}
+
+function legendaryOf(mon) {
+  const tags = mon.tags ?? [];
+  // Ultra Beasts sit with the legends in practice: no evolution, no breeding, one
+  // per run. Paradox mons are not included — they breed and evolve normally.
+  return (
+    tags.includes('Restricted Legendary') || tags.includes('Sub-Legendary') || tags.includes('Ultra Beast')
+  );
+}
+
+function mythicalOf(mon) {
+  return (mon.tags ?? []).includes('Mythical');
 }
 
 for (const num of GENERATIONS) {
@@ -149,6 +172,9 @@ for (const num of GENERATIONS) {
       abilities: [mon.abilities[0] ?? '', mon.abilities[1] ?? '', mon.abilities.H ?? ''],
       baseStats: { ...mon.baseStats },
       hasEvos: Boolean(mon.evos?.length),
+      // Only written when true, so the common case costs nothing.
+      legendary: legendaryOf(mon) || undefined,
+      mythical: mythicalOf(mon) || undefined,
     };
 
     pending += 1;

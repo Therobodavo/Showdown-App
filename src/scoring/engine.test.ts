@@ -24,6 +24,8 @@ const base: Settings = {
   doubles: true,
   target: 55,
   fullyEvolvedOnly: false,
+  legendary: true,
+  mythical: true,
   itemClause: true,
   uniqueAcrossBoxes: true,
   labels: ['', ''],
@@ -168,6 +170,19 @@ test('two boxes do not share species when uniqueness is on', () => {
   const boxes = generate({ ...base, boxes: 2, size: 8 }, dataset);
   const species = boxes.flatMap((box) => box.mons.map((mon) => mon.species));
   assert.equal(new Set(species).size, species.length);
+});
+
+test('legendaries and mythicals are excluded unless allowed', () => {
+  const [box] = generate({ ...base, size: 20, legendary: false, mythical: false }, dataset);
+  assert.equal(box.mons.length, 20);
+  for (const mon of box.mons) {
+    const data = dataset.species[mon.species];
+    assert.equal(Boolean(data.legendary), false, `${mon.species} is legendary`);
+    assert.equal(Boolean(data.mythical), false, `${mon.species} is mythical`);
+  }
+
+  const [withLegends] = generate({ ...base, size: 20, legendary: true, mythical: true }, dataset);
+  assert.equal(withLegends.mons.length, 20);
 });
 
 test('boxes keep the requested size', () => {

@@ -16,6 +16,8 @@ export function defaultSettings(): Settings {
     doubles: true,
     target: DEFAULT_TARGET,
     fullyEvolvedOnly: false,
+    legendary: true,
+    mythical: true,
     itemClause: true,
     uniqueAcrossBoxes: true,
     labels: ['', ''],
@@ -77,6 +79,8 @@ export function parseSettings(hash: string): Settings {
     doubles: params.get('fmt') !== 's',
     target: clamp(number('t', DEFAULT_TARGET), 40, 70),
     fullyEvolvedOnly: flag('fe', false),
+    legendary: flag('lg', true),
+    mythical: flag('my', true),
     itemClause: flag('ic', true),
     uniqueAcrossBoxes: flag('uq', true),
     labels: [params.get('p1') ?? '', params.get('p2') ?? ''],
@@ -95,6 +99,8 @@ export function serializeSettings(settings: Settings): string {
   if (!settings.doubles) params.set('fmt', 's');
   if (settings.target !== DEFAULT_TARGET) params.set('t', String(settings.target));
   if (settings.fullyEvolvedOnly) params.set('fe', '1');
+  if (!settings.legendary) params.set('lg', '0');
+  if (!settings.mythical) params.set('my', '0');
   if (!settings.itemClause) params.set('ic', '0');
   if (!settings.uniqueAcrossBoxes) params.set('uq', '0');
   if (settings.run > 0) params.set('g', String(settings.run));
