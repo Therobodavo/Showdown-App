@@ -27,13 +27,14 @@ function legendaryAllowed(
   return raw === '0' ? { min: 0, max: 0 } : { ...fallback };
 }
 
-/** Defaults for `Settings.gimmicks`; the URL only writes what differs. */
+/** Defaults for `Settings.gimmicks`; the URL only writes what differs. All off:
+ *  a plain draft shouldn't hand out Megas or Z-Crystals unless asked. */
 export const GIMMICK_DEFAULTS = {
-  mega: { min: 0, max: 1 },
-  z: { min: 0, max: 1 },
-  gmax: { min: 0, max: 1 },
-  tera: { min: 0, max: 1 },
-  total: { min: 0, max: 6 },
+  mega: { min: 0, max: 0 },
+  z: { min: 0, max: 0 },
+  gmax: { min: 0, max: 0 },
+  tera: { min: 0, max: 0 },
+  total: { min: 0, max: 0 },
 } as const;
 
 export function defaultSettings(): Settings {
@@ -53,11 +54,11 @@ export function defaultSettings(): Settings {
       mythical: { ...LEGENDARY_DEFAULTS.mythical },
     },
     gimmicks: {
-      mega: { min: 0, max: 1 },
-      z: { min: 0, max: 1 },
-      gmax: { min: 0, max: 1 },
-      tera: { min: 0, max: 1 },
-      total: { min: 0, max: 6 },
+      mega: { ...GIMMICK_DEFAULTS.mega },
+      z: { ...GIMMICK_DEFAULTS.z },
+      gmax: { ...GIMMICK_DEFAULTS.gmax },
+      tera: { ...GIMMICK_DEFAULTS.tera },
+      total: { ...GIMMICK_DEFAULTS.total },
     },
     labels: ['', ''],
     gens: [...ALL_GENS],

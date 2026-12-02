@@ -417,6 +417,38 @@ function MonCard({ mon, slot, onReroll, isSpecies }: {
   );
 }
 
+/** Showdown has no way to receive a team through a URL: the teambuilder takes it
+ *  from the clipboard. So a button can do everything except the paste — copy the
+ *  text, open the right page, and leave one Ctrl+V to the player. */
+const SHOWDOWN = 'https://play.pokemonshowdown.com';
+
+function OpenInShowdown({ text, label, url, buttonLabel }: {
+  text: string;
+  label: string;
+  url: string;
+  buttonLabel: string;
+}) {
+  const [status, setStatus] = useState<string | null>(null);
+  return (
+    <button
+      type="button"
+      className="copy"
+      title={status ?? 'Copy, then open Showdown'}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setStatus(`${label} copied`);
+        } catch {
+          setStatus('Copy failed');
+        }
+        window.open(url, '_blank', 'noopener');
+      }}
+    >
+      {buttonLabel}
+    </button>
+  );
+}
+
 function BoxPanel({ box, settings, onCopied, onReroll, onImport, isSpecies }: {
   box: DraftBox;
   settings: Settings;
@@ -445,6 +477,12 @@ function BoxPanel({ box, settings, onCopied, onReroll, onImport, isSpecies }: {
             Import team
           </button>
           <CopyButton text={exportPaste(box, formatGeneration(settings))} label="team" onCopied={onCopied} />
+          <OpenInShowdown
+            text={exportPaste(box, formatGeneration(settings))}
+            label="team"
+            url={`${SHOWDOWN}/teambuilder`}
+            buttonLabel="Open in Showdown"
+          />
         </div>
       </header>
 
@@ -470,6 +508,14 @@ function BoxPanel({ box, settings, onCopied, onReroll, onImport, isSpecies }: {
       <div className="challenge">
         <code>{challengeCommand(settings)}</code>
         <CopyButton text={challengeCommand(settings)} label="challenge" onCopied={onCopied} />
+        {/* A challenge is pasted into Showdown's chat; there is no link that opens
+            the challenge window directly. */}
+        <OpenInShowdown
+          text={challengeCommand(settings)}
+          label="challenge command"
+          url={SHOWDOWN}
+          buttonLabel="Challenge"
+        />
       </div>
     </section>
   );

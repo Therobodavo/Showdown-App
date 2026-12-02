@@ -34,3 +34,4 @@ ON
 # Owen's original tool. Kept on disk as a reference, but the site must not
 # depend on it: src/data/*.json is generated from @pkmn/data by tools/build-data.mjs.
 OwenThing/
+.verify/
