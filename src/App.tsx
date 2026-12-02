@@ -257,13 +257,14 @@ export default function App() {
             type="button"
             className="primary"
             disabled={!dataset}
+            title={dirty ? 'Settings changed since this box was generated' : undefined}
             onClick={() =>
               regenerate(generated ? { ...settings, run: settings.run + 1, rerolls: [] } : settings)
             }
           >
             generate
+            {dirty && <span className="dot" aria-hidden="true" />}
           </button>
-          {dirty && <span className="dirty">settings changed</span>}
           <button
             type="button"
             className="ghost"
