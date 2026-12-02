@@ -5,7 +5,8 @@
 // Imported sets carry no score: scoring is computed while a set is *chosen*, so a
 // pasted set is displayed as-is rather than given a number that wasn't earned by
 // the generator's rules.
-import type { Dataset, DraftBox, DraftMon } from './data/types.ts';
+import { scoreSet } from './scoring/score.ts';
+import type { Dataset, DraftBox, DraftMon, Settings } from './data/types.ts';
 
 const STAT_INDEX: Record<string, number> = { HP: 0, Atk: 1, Def: 2, SpA: 3, SpD: 4, Spe: 5 };
 
@@ -47,7 +48,7 @@ function parseEvs(line: string): number[] {
   return evs;
 }
 
-export function parsePaste(text: string, dataset: Dataset): ImportResult {
+export function parsePaste(text: string, dataset: Dataset, settings: Settings): ImportResult {
   const notes: string[] = [];
   const stoneToForm = new Map<string, string>();
   for (const [name, data] of Object.entries(dataset.species)) {
@@ -109,6 +110,12 @@ export function parsePaste(text: string, dataset: Dataset): ImportResult {
       attempts: 0,
       imported: true,
     };
+    // A pasted set is scored after the fact: same arithmetic, applied to moves
+    // that were already chosen.
+    const scored = scoreSet(dataset, settings, mon);
+    mon.score = scored.score;
+    mon.breakdown = scored.breakdown;
+
     boxes.push({ label: '', mons: [mon], rejected: [] });
   }
 

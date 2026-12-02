@@ -22,10 +22,11 @@ it carries straight away.
 4. Press **share this box** and send that link. Whoever opens it sees those exact Pokémon.
    Anything either of you generates or re-rolls from there is its own random draw.
 
-**Import team** reads a pasted Showdown team back into a box. It is the fallback for a
-draft too big for a link: two boxes of 30 come to ~2.7 KB, past what chat clients keep,
-but the paste has no size limit. Imported sets keep species, item, ability, nature, EVs
-and moves; they are not scored, because scoring happens while a box is built.
+**Import team** reads a pasted Showdown team back into a box, marked **imported** in the
+box header. It is the fallback for a draft too big for a link. Imported sets keep
+species, item, ability, nature, EVs and moves, and are scored after the fact by
+`src/scoring/score.ts` — the same arithmetic the generator uses, applied to moves that
+were already chosen.
 
 Each box starts **hidden** — so you can generate one for the other player without
 spoiling it — with a **Show** / **Hide** toggle in the box header, next to the mon count.
@@ -151,10 +152,13 @@ plain Silvally would silently change its type.
 - A re-roll draws a new mon against what the box already holds and rewrites just that
   slot, so no other mon can change. It is a fresh random draw, not a replay, so it is
   never reproducible — if you want to keep a box, share it before re-rolling.
-- A share payload stores *indices* into the data rather than names, then compresses:
-  ~380 characters for one 6-mon box, ~670 for two, ~1.0 KB for two boxes of 10 and
-  ~1.45 KB for a single 30-mon box. Two boxes of 30 come to ~2.7 KB, past Discord's
-  2,000-character message limit — use **Import team** for a draft that size.
+- A share payload stores *indices* into the data rather than names, derives the score
+  breakdown locally, and compresses: ~275 characters for one 6-mon box, ~480 for two,
+  ~720 for two boxes of 10 and ~1,010 for a single 30-mon box. Two boxes of 30 come to
+  ~1,920 — just inside Discord's 2,000-character limit.
+- The one number the link still carries is the *item* component of a score. A type
+  booster can be drawn directly or substituted after scoring, and those two are worth
+  different amounts, so it cannot be worked out from the finished set.
 - Those indices only mean anything against the same data order, so the generated files
   are **append-only**: never reorder or remove an entry, always add to the end. A link
   made against larger data is refused (it carries the table lengths) rather than decoded

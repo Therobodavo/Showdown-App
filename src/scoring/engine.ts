@@ -27,7 +27,7 @@ import type {
   SpeciesData,
 } from '../data/types.ts';
 
-const NATURE_CHART: readonly (readonly string[])[] = [
+export const NATURE_CHART: readonly (readonly string[])[] = [
   ['Hardy', 'Lonely', 'Adamant', 'Naughty', 'Brave'],
   ['Bold', 'Docile', 'Impish', 'Lax', 'Relaxed'],
   ['Modest', 'Mild', 'Bashful', 'Rash', 'Quiet'],
@@ -54,19 +54,19 @@ interface SpeciesPick {
   ability?: string;
 }
 
-function calculateStat(base: number, ev: number, iv: number, nature: number, isHp: boolean): number {
+export function calculateStat(base: number, ev: number, iv: number, nature: number, isHp: boolean): number {
   return Math.floor((base + iv / 2 + ev / 8 + (isHp ? 60 : 5)) * nature);
 }
 
-function isBerry(item: string): boolean {
+export function isBerry(item: string): boolean {
   return item.slice(-5) === 'Berry';
 }
 
-function isConsumable(item: string, dataset: Dataset): boolean {
+export function isConsumable(item: string, dataset: Dataset): boolean {
   return isBerry(item) || Boolean(dataset.scores.nonBerryConsumables[item]);
 }
 
-function bstOf(mon: SpeciesData): number {
+export function bstOf(mon: SpeciesData): number {
   const s = mon.baseStats;
   return s.hp + s.atk + s.def + s.spa + s.spd + s.spe;
 }
@@ -289,7 +289,7 @@ function pickSpecies(args: SlotArgs): SpeciesPick | null {
   return null;
 }
 
-function scoreOfMove(settings: Settings, dataset: Dataset, move: string): number {
+export function scoreOfMove(settings: Settings, dataset: Dataset, move: string): number {
   const { scores } = dataset;
   if (!settings.doubles) {
     const rescored = scores.singlesRescored.moves[move];
@@ -298,7 +298,7 @@ function scoreOfMove(settings: Settings, dataset: Dataset, move: string): number
   return scores.moveScores[move] ?? 0;
 }
 
-function scoreOfAbility(settings: Settings, dataset: Dataset, ability: string): number {
+export function scoreOfAbility(settings: Settings, dataset: Dataset, ability: string): number {
   const { scores } = dataset;
   if (!settings.doubles) {
     const rescored = scores.singlesRescored.abilities[ability];

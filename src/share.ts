@@ -12,7 +12,8 @@
 // index after it. The payload carries the table lengths so a link made against
 // larger data is refused rather than decoded into the wrong Pokémon.
 import LZString from 'lz-string';
-import type { Dataset, DraftBox, DraftMon } from './data/types.ts';
+import { scoreSet } from './scoring/score.ts';
+import type { Dataset, DraftBox, DraftMon, Settings } from './data/types.ts';
 
 const VERSION = 'v3';
 
@@ -92,10 +93,10 @@ function encodeMon(tables: Tables, mon: DraftMon): string {
     // each keeps the field a fixed width nothing can shift.
     mon.evs.map((ev) => Math.round(ev / 4).toString(36).padStart(2, '0')).join(''),
     mon.moves.map((move) => position(tables, 'moves', move)).join('>'),
-    tenths(mon.score),
-    [mon.breakdown.speed, mon.breakdown.bulk, mon.breakdown.ability, mon.breakdown.item, mon.breakdown.moves]
-      .map(tenths)
-      .join('/'),
+    // Everything else in the breakdown is derivable from the set; the item
+    // component is not, because a boost item can be drawn directly or swapped in
+    // after scoring. That one number travels, the other four are worked out.
+    tenths(mon.breakdown.item),
     tera >= 0 ? tera.toString(36) : '',
   ].join('|');
 }
@@ -119,7 +120,7 @@ export function encodeBoxes(boxes: DraftBox[], dataset: Dataset): string {
 
 /** Reads a link back. Returns null for anything unexpected — a stale payload, a
  *  different data build, a truncated link — rather than a half-built box. */
-export function decodeBoxes(payload: string, dataset: Dataset): DraftBox[] | null {
+export function decodeBoxes(payload: string, dataset: Dataset, settings: Settings): DraftBox[] | null {
   const [version, counts, ...rest] = payload.split('.');
   const packed = rest.join('.');
   if (version !== VERSION || !counts || !packed) return null;
@@ -145,7 +146,7 @@ export function decodeBoxes(payload: string, dataset: Dataset): DraftBox[] | nul
 
     const mons: DraftMon[] = [];
     for (const raw of rawMons.split(';')) {
-      const [sp, item, ability, nature, evs, moveIds, score, breakdown, tera] = raw.split('|');
+      const [sp, item, ability, nature, evs, moveIds, itemScore, tera] = raw.split('|');
       const species = tables.species[parseInt(sp, 36)];
       if (!species) return null;
       const data = dataset.species[species];
@@ -157,11 +158,8 @@ export function decodeBoxes(payload: string, dataset: Dataset): DraftBox[] | nul
       // 1–4 moves: Ditto is forced to Transform alone.
       if (moves.length === 0 || moves.length > 4 || moves.some((move) => !move)) return null;
 
-      const numbers = (breakdown ?? '').split('/').map(tenthsBack);
-      if (numbers.length !== 5 || numbers.some((value) => !Number.isFinite(value))) return null;
-
       const teraIndex = tera ? parseInt(tera, 36) : -1;
-      mons.push({
+      const decoded: DraftMon = {
         species,
         baseSpecies: data.base,
         types: data.types,
@@ -171,16 +169,20 @@ export function decodeBoxes(payload: string, dataset: Dataset): DraftBox[] | nul
         evs: evValues,
         moves,
         tera: teraIndex >= 0 ? TYPES[teraIndex] : undefined,
-        score: tenthsBack(score ?? '0'),
-        breakdown: {
-          speed: numbers[0],
-          bulk: numbers[1],
-          ability: numbers[2],
-          item: numbers[3],
-          moves: numbers[4],
-        },
+        score: 0,
+        breakdown: { speed: 0, bulk: 0, ability: 0, item: 0, moves: 0 },
         attempts: 0,
-      });
+      };
+
+      // Score the set locally, keeping the one component the link had to carry.
+      const scored = scoreSet(dataset, settings, decoded);
+      const breakdown = { ...scored.breakdown, item: tenthsBack(itemScore ?? '0') };
+      decoded.breakdown = breakdown;
+      decoded.score =
+        decoded.species === 'Ditto' && decoded.ability === 'Imposter'
+          ? settings.target
+          : breakdown.speed + breakdown.bulk + breakdown.ability + breakdown.item + breakdown.moves;
+      mons.push(decoded);
     }
     if (mons.length === 0) return null;
     boxes.push({ label, mons, rejected: [] });

@@ -366,9 +366,7 @@ function MonCard({ mon, slot, onReroll }: { mon: DraftMon; slot: number; onRerol
           </div>
           {mon.tera && <div className="tera-line">Tera type: {mon.tera}</div>}
         </div>
-        <div className="score" title={mon.imported ? 'Imported — sets are not scored' : 'Total score, target ±10%'}>
-          {mon.imported ? '—' : mon.score.toFixed(1)}
-        </div>
+        <div className="score" title="Total score, target ±10%">{mon.score.toFixed(1)}</div>
       </header>
 
       <dl className="stats">
@@ -391,10 +389,8 @@ function MonCard({ mon, slot, onReroll }: { mon: DraftMon; slot: number; onRerol
 
       <footer>
         <span className="breakdown" title="speed / bulk / ability / item / moves">
-          {mon.imported
-            ? 'imported'
-            : `${mon.breakdown.speed.toFixed(1)} · ${mon.breakdown.bulk.toFixed(1)} · ${mon.breakdown.ability.toFixed(1)} · ` +
-              `${mon.breakdown.item.toFixed(1)} · ${mon.breakdown.moves.toFixed(1)}`}
+          {mon.breakdown.speed.toFixed(1)} · {mon.breakdown.bulk.toFixed(1)} · {mon.breakdown.ability.toFixed(1)} ·{' '}
+          {mon.breakdown.item.toFixed(1)} · {mon.breakdown.moves.toFixed(1)}
         </span>
         <button type="button" className="reroll" onClick={() => onReroll(slot)} title="Re-roll this slot in every box">
           re-roll
@@ -418,6 +414,7 @@ function BoxPanel({ box, settings, onCopied, onReroll }: {
     <section className="box">
       <header>
         <h2>{box.label}</h2>
+        {box.mons.some((mon) => mon.imported) && <span className="imported-badge">imported</span>}
         <span className="count">{box.mons.length} mon{box.mons.length === 1 ? '' : 's'}</span>
         <button type="button" className="showhide" onClick={() => setVisible((current) => !current)}>
           {visible ? 'Hide' : 'Show'}
@@ -480,7 +477,7 @@ export default function App() {
   // making the recipient press generate and wonder whether they got the same one.
   useEffect(() => {
     if (!dataset || !shared || generated) return;
-    const boxes = decodeBoxes(shared, dataset);
+    const boxes = decodeBoxes(shared, dataset, settings);
     if (boxes) setGenerated({ settings, boxes });
   }, [dataset, shared, generated, settings]);
 
@@ -527,7 +524,7 @@ export default function App() {
   // text the Copy team button writes, so a 60-mon draft can travel as a paste.
   const runImport = () => {
     if (!dataset) return;
-    const { boxes, notes } = parsePaste(importText, dataset);
+    const { boxes, notes } = parsePaste(importText, dataset, settings);
     if (boxes.length === 0) {
       setToast('Nothing imported — no sets could be read');
       return;

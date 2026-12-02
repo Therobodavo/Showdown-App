@@ -6,6 +6,7 @@ import { generate, generateBox, reroll } from './engine.ts';
 import { exportPaste } from './format.ts';
 import { decodeBoxes, encodeBoxes } from '../share.ts';
 import { parsePaste } from '../import.ts';
+import { scoreSet } from './score.ts';
 import { numResistances, numWeaknesses, typeEffectiveness } from './typechart.ts';
 
 function readJson<T>(name: string): T {
@@ -91,7 +92,7 @@ test('a share link restores the exact box it was made from', () => {
     scores: readJson<Dataset['scores']>('scoring.json'),
   };
   const boxes = generate({ ...base, boxes: 2, size: 6 }, full);
-  const restored = decodeBoxes(encodeBoxes(boxes, full), full);
+  const restored = decodeBoxes(encodeBoxes(boxes, full), full, { ...base, boxes: 2, size: 6 });
   assert.ok(restored, 'payload should decode');
   const shape = (value: typeof boxes) =>
     value.map((box) =>
@@ -121,6 +122,57 @@ test('a share payload stays short enough to paste in a chat message', () => {
   assert.ok(encodeBoxes(pair, full).length < 1200, 'two boxes of ten should stay small');
 });
 
+test('splitting scores out of the link loses nothing', () => {
+  const full = {
+    ...dataset,
+    items: readJson<Record<string, { gen: number; tags?: string[] }>>('items.json'),
+    scores: readJson<Dataset['scores']>('scoring.json'),
+  };
+  const settings: Settings = { ...base, boxes: 2, size: 8 };
+  const boxes = generate(settings, full, 'score-round-trip');
+  const restored = decodeBoxes(encodeBoxes(boxes, full), full, settings);
+  assert.ok(restored);
+  const numbers = (value: typeof boxes) =>
+    value.map((box) =>
+      box.mons.map((mon) => [
+        mon.score.toFixed(1),
+        [mon.breakdown.speed, mon.breakdown.bulk, mon.breakdown.ability, mon.breakdown.item, mon.breakdown.moves]
+          .map((part) => part.toFixed(1))
+          .join('/'),
+      ]),
+    );
+  assert.deepEqual(numbers(restored as typeof boxes), numbers(boxes));
+});
+
+test('scoring a finished set reproduces the generator', () => {
+  const full = {
+    ...dataset,
+    items: readJson<Record<string, { gen: number; tags?: string[] }>>('items.json'),
+    scores: readJson<Dataset['scores']>('scoring.json'),
+  };
+  const boosters = new Set(Object.values(full.scores.boostingItems));
+  let checked = 0;
+  let exact = 0;
+  const misses: string[] = [];
+  for (let round = 0; round < 6; round += 1) {
+    for (const box of generate({ ...base, boxes: 2, size: 8 }, full)) {
+      for (const mon of box.mons) {
+        // A boost item can be drawn directly or swapped in after scoring, so the
+        // stored item score is genuinely ambiguous for those. Everything else
+        // must match to the last decimal.
+        if (boosters.has(mon.item) || mon.item === 'Iapapa Berry') continue;
+        checked += 1;
+        const scored = scoreSet(full, base, mon);
+        if (Math.abs(scored.score - mon.score) < 1e-9) exact += 1;
+        else misses.push(`${mon.species} @ ${mon.item}: ${mon.score} vs ${scored.score}`);
+      }
+    }
+  }
+  assert.ok(checked > 50, `only ${checked} sets checked`);
+  assert.deepEqual(misses.slice(0, 5), []);
+  assert.equal(exact, checked);
+});
+
 test('a pasted team imports back to the same sets', () => {
   const full = {
     ...dataset,
@@ -128,7 +180,7 @@ test('a pasted team imports back to the same sets', () => {
     scores: readJson<Dataset['scores']>('scoring.json'),
   };
   const [box] = generate({ ...base, size: 6 }, full, 'import-test');
-  const { boxes: imported, notes } = parsePaste(exportPaste(box, 6), full);
+  const { boxes: imported, notes } = parsePaste(exportPaste(box, 6), full, base);
   assert.deepEqual(notes, []);
   assert.equal(imported.length, 1);
   const shape = (mons: typeof box.mons) =>
@@ -145,10 +197,10 @@ test('an appended data build keeps links working, a shrunk one does not', () => 
   const payload = encodeBoxes(generate(base, full), full);
   // Append-only edits leave every existing index alone.
   const grown = { ...full, moves: { ...full.moves, 'Brand New Move': Object.values(full.moves)[0] } };
-  assert.ok(decodeBoxes(payload, grown), 'appending must not invalidate a link');
+  assert.ok(decodeBoxes(payload, grown, base), 'appending must not invalidate a link');
   const shrunk = { ...full, species: { ...full.species } };
   delete shrunk.species.Abra;
-  assert.equal(decodeBoxes(payload, shrunk), null);
+  assert.equal(decodeBoxes(payload, shrunk, base), null);
 });
 
 test('a share link from a different data build is refused', () => {
@@ -162,7 +214,7 @@ test('a share link from a different data build is refused', () => {
   // link must fail instead of resolving indices to the wrong Pokémon.
   const shrunk = { ...full, species: { ...full.species } };
   delete shrunk.species.Abra;
-  assert.equal(decodeBoxes(payload, shrunk), null);
+  assert.equal(decodeBoxes(payload, shrunk, base), null);
 });
 
 test('a damaged share link decodes to nothing rather than a half box', () => {
@@ -172,8 +224,8 @@ test('a damaged share link decodes to nothing rather than a half box', () => {
     scores: readJson<Dataset['scores']>('scoring.json'),
   };
   const payload = encodeBoxes(generate(base, full), full);
-  assert.equal(decodeBoxes('v9.nonsense', full), null);
-  assert.equal(decodeBoxes(payload.slice(0, payload.length - 12), full), null);
+  assert.equal(decodeBoxes('v9.nonsense', full, base), null);
+  assert.equal(decodeBoxes(payload.slice(0, payload.length - 12), full, base), null);
 });
 
 test('every move and ability the data can reach has a score', () => {

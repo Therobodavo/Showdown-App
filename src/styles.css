@@ -429,3 +429,14 @@ button.showhide:hover { color: var(--accent); border-color: var(--accent); }
   gap: 8px;
   justify-content: flex-end;
 }
+
+.imported-badge {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(139, 92, 246, 0.22);
+  color: #c4b5fd;
+  border: 1px solid rgba(139, 92, 246, 0.45);
+}
