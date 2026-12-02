@@ -13,6 +13,7 @@ import gen6Url from './gen6.json?url';
 import gen7Url from './gen7.json?url';
 import gen8Url from './gen8.json?url';
 import gen9Url from './gen9.json?url';
+import itemsUrl from './items.json?url';
 import scoringUrl from './scoring.json?url';
 
 export const AVAILABLE_GENERATIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
@@ -37,6 +38,14 @@ interface GenData {
 
 const genCache = new Map<number, Promise<GenData>>();
 let scoringCache: Promise<Scores> | null = null;
+let itemsCache: Promise<Dataset['items']> | null = null;
+
+function loadItems(): Promise<Dataset['items']> {
+  if (!itemsCache) {
+    itemsCache = fetch(itemsUrl).then((response) => response.json() as Promise<Dataset['items']>);
+  }
+  return itemsCache;
+}
 
 function loadGen(gen: number): Promise<GenData> {
   const url = GEN_URLS[gen];
@@ -61,7 +70,11 @@ export async function loadDataset(gens: readonly number[]): Promise<Dataset> {
   const picked = [...new Set(gens)].sort((a, b) => a - b);
   const wanted = picked.length === 0 ? [...AVAILABLE_GENERATIONS] : picked;
 
-  const [scores, ...loaded] = await Promise.all([loadScoring(), ...wanted.map(loadGen)]);
+  const [scores, items, ...loaded] = await Promise.all([
+    loadScoring(),
+    loadItems(),
+    ...wanted.map(loadGen),
+  ]);
 
   const species: Record<string, SpeciesData> = {};
   const moves: Record<string, MoveData> = {};
@@ -85,5 +98,6 @@ export async function loadDataset(gens: readonly number[]): Promise<Dataset> {
     moves,
     learnsets,
     scores,
+    items,
   };
 }

@@ -63,11 +63,22 @@ function bstOf(mon: SpeciesData): number {
  *  Global exclusions (item clause) are applied by re-drawing in drawItem, not
  *  by removing entries here — removing one would shift every later index and
  *  make unrelated slots change when a single slot is re-rolled. */
-function buildItemList(dataset: Dataset): string[] {
+function buildItemList(dataset: Dataset, settings: Settings): string[] {
   const { scores } = dataset;
+  const newest = settings.gens.length > 0 ? Math.max(...settings.gens) : 9;
+  const usable = (item: string): boolean => {
+    const meta = dataset.items?.[item];
+    if (!meta) return true;
+    // An item can't appear in a pool older than the game that introduced it.
+    if (meta.gen > newest) return false;
+    // Gimmick items need their form/move pairing, which doesn't exist yet.
+    if (meta.tags?.includes('mega') || meta.tags?.includes('z')) return false;
+    return true;
+  };
   const list: string[] = [];
-  for (const item of Object.keys(scores.itemScores)) list.push(item);
+  for (const item of Object.keys(scores.itemScores)) if (usable(item)) list.push(item);
   for (const [item, weight] of Object.entries(scores.itemWeights)) {
+    if (!usable(item)) continue;
     for (let i = 2; i <= weight; i += 1) list.push(item);
   }
   list.sort();
@@ -676,7 +687,7 @@ export function generateBox(
   const usedItems = new Set(excludedItems);
   const blocked = new Set<string>();
   const mons: DraftMon[] = [];
-  const itemList = buildItemList(dataset);
+  const itemList = buildItemList(dataset, settings);
   let consecutiveFailures = 0;
 
   for (let slot = 0; slot < settings.size; slot += 1) {
@@ -734,7 +745,7 @@ function rollSlot(
     usedSpecies: new Set(excludeSpecies),
     usedItems: new Set(excludeItems),
     blocked: new Set(),
-    itemList: buildItemList(dataset),
+    itemList: buildItemList(dataset, settings),
   };
   return generateSlot(args);
 }

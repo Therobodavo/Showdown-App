@@ -1,0 +1,24 @@
+{
+  "_readme": "Competitively relevant items added after Gen 6, scored on Owen's scale (his table goes -5..6: Choice items 6, Life Orb 4ish, Leftovers 2, berries 1). `gen` gates availability: an item only enters the pool when the box's newest selected generation is at least that. Mega stones and Z-Crystals are deliberately absent until the gimmick settings exist, since they need the form/move pairing to mean anything.",
+  "items": {
+    "Adrenaline Orb": { "score": 1, "gen": 7 },
+    "Blunder Policy": { "score": 2, "gen": 8 },
+    "Booster Energy": { "score": 4, "gen": 9 },
+    "Clear Amulet": { "score": 4, "gen": 9 },
+    "Covert Cloak": { "score": 3, "gen": 9 },
+    "Eject Pack": { "score": 2, "gen": 8 },
+    "Electric Seed": { "score": 2, "gen": 7 },
+    "Grassy Seed": { "score": 2, "gen": 7 },
+    "Heavy-Duty Boots": { "score": 3, "gen": 8 },
+    "Loaded Dice": { "score": 3, "gen": 9 },
+    "Mirror Herb": { "score": 2, "gen": 9 },
+    "Misty Seed": { "score": 2, "gen": 7 },
+    "Protective Pads": { "score": 2, "gen": 7 },
+    "Psychic Seed": { "score": 2, "gen": 7 },
+    "Punching Glove": { "score": 2, "gen": 9 },
+    "Room Service": { "score": 1, "gen": 8 },
+    "Terrain Extender": { "score": 2, "gen": 7 },
+    "Throat Spray": { "score": 3, "gen": 8 },
+    "Utility Umbrella": { "score": 1, "gen": 8 }
+  }
+}

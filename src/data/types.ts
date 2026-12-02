@@ -74,12 +74,21 @@ export interface AbilityBoost {
   [itemName: string]: number | string | undefined;
 }
 
+export interface ItemData {
+  /** The generation the item arrived in; a pool older than this can't use it. */
+  gen: number;
+  /** `mega` / `z` mark gimmick items, which need their matching form or move. */
+  tags?: string[];
+}
+
 export interface Dataset {
   source: string;
   species: Record<string, SpeciesData>;
   moves: Record<string, MoveData>;
   learnsets: Record<string, string[]>;
   scores: Scores;
+  /** Curated competitive item pool, with the generation each item arrived in. */
+  items?: Record<string, ItemData>;
 }
 
 /** Everything a box depends on. This is exactly what travels in the URL. */

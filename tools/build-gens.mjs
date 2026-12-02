@@ -85,6 +85,30 @@ if (dropped > 0 || tagged > 0) {
 }
 
 const scores = mergeScores(gen6.scores, extra);
+
+// Items: the pool is a curated list, not everything in the dex — the dex contains
+// Potions, TMs and Poké Balls, none of which belong in a draft. Owen's 70 stay,
+// items-extra.json adds the competitive entries introduced later, and each item
+// carries the generation it arrived in so an older pool can't hand out a
+// Booster Energy.
+const itemExtras = JSON.parse(readFileSync(path.join(outDir, 'items-extra.json'), 'utf8')).items;
+const items = {};
+const dexItems = Dex.items;
+
+for (const name of Object.keys(scores.itemScores)) {
+  const entry = dexItems.get(name);
+  items[name] = { gen: entry?.gen ?? 6 };
+}
+for (const [name, entry] of Object.entries(itemExtras)) {
+  if (!dexItems.get(name)) {
+    console.warn(`items-extra.json: "${name}" is not an item in the dex`);
+    continue;
+  }
+  scores.itemScores[name] = entry.score;
+  items[name] = { gen: entry.gen };
+}
+writeFileSync(path.join(outDir, 'items.json'), JSON.stringify(items));
+console.log(`wrote src/data/items.json (${Object.keys(items).length} curated items)`);
 writeFileSync(path.join(outDir, 'scoring.json'), JSON.stringify(scores));
 console.log(
   `wrote src/data/scoring.json (${Object.keys(scores.moveScores).length} move scores, ` +

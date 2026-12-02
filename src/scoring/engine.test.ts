@@ -191,6 +191,20 @@ test('each legendary class is excluded unless allowed', () => {
   assert.equal(withLegends.mons.length, 20);
 });
 
+test('a pool never hands out an item from a newer generation', () => {
+  const items = readJson<Record<string, { gen: number }>>('items.json');
+  const withItems = { ...dataset, items };
+  const modern = Object.entries(items).filter(([, meta]) => meta.gen > 6).map(([name]) => name);
+  assert.ok(modern.length > 0, 'expected some post-Gen 6 items in items.json');
+
+  for (let run = 0; run < 8; run += 1) {
+    const box = generateBox({ ...base, gens: [6], run }, withItems, 0);
+    for (const mon of box.mons) {
+      assert.equal(modern.includes(mon.item), false, `${mon.item} is newer than Gen 6`);
+    }
+  }
+});
+
 test('boxes keep the requested size', () => {
   const boxes = generate({ ...base, boxes: 2, size: 5 }, dataset);
   assert.deepEqual(
