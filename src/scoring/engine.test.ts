@@ -111,10 +111,27 @@ test('a share payload stays short enough to paste in a chat message', () => {
     items: readJson<Record<string, { gen: number; tags?: string[] }>>('items.json'),
     scores: readJson<Dataset['scores']>('scoring.json'),
   };
-  // Two boxes of ten is the largest common case; Discord truncates at 2000.
-  const boxes = generate({ ...base, boxes: 2, size: 10 }, full);
+  // Discord truncates at 2000, so a single 30-mon box has to fit in that.
+  const boxes = generate({ ...base, boxes: 1, size: 30 }, full);
   const payload = encodeBoxes(boxes, full);
   assert.ok(payload.length < 1900, `payload is ${payload.length} chars`);
+
+  const pair = generate({ ...base, boxes: 2, size: 10 }, full);
+  assert.ok(encodeBoxes(pair, full).length < 1200, 'two boxes of ten should stay small');
+});
+
+test('a share link from a different data build is refused', () => {
+  const full = {
+    ...dataset,
+    items: readJson<Record<string, { gen: number; tags?: string[] }>>('items.json'),
+    scores: readJson<Dataset['scores']>('scoring.json'),
+  };
+  const payload = encodeBoxes(generate(base, full), full);
+  // Same payload, one fewer species: the fingerprint no longer matches, so the
+  // link must fail instead of resolving indices to the wrong Pokémon.
+  const shrunk = { ...full, species: { ...full.species } };
+  delete shrunk.species.Abra;
+  assert.equal(decodeBoxes(payload, shrunk), null);
 });
 
 test('a damaged share link decodes to nothing rather than a half box', () => {

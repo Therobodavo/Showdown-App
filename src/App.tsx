@@ -68,7 +68,8 @@ function CopyButton({
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
-          onCopied(`${label} copied`);
+          // Chat clients truncate long messages, and a cut link decodes to nothing.
+          onCopied(text.length > 1900 ? `${label} copied — long link, some chats truncate it` : `${label} copied`);
         } catch {
           onCopied('Copy failed — select the text instead');
         }

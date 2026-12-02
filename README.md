@@ -146,9 +146,13 @@ plain Silvally would silently change its type.
 - A re-roll draws a new mon against what the box already holds and rewrites just that
   slot, so no other mon can change. It is a fresh random draw, not a replay, so it is
   never reproducible — if you want to keep a box, share it before re-rolling.
-- A share payload is compressed but still linear in box size: roughly 660 characters for
-  one 6-mon box, 1.2 KB for two, 1.9 KB for two boxes of 10. Past about 2 KB it will be
-truncated by chat clients like Discord.
+- A share payload stores *indices* into the data rather than names, then compresses:
+  ~355 characters for one 6-mon box, ~650 for two, ~1.0 KB for two boxes of 10 and
+  ~1.45 KB for a single 30-mon box. Two boxes of 30 come to ~2.8 KB, which exceeds
+  Discord's 2,000-character message limit — the box itself is fine, but that link needs
+  a transport that does not truncate. A payload refuses to decode if the underlying
+  data has been rebuilt since it was made, rather than resolving indices to the wrong
+  Pokémon.
 - The original's box-wide weather bias is deliberately gone: it never reset, so late picks
   drifted toward weather abusers, and it made every slot depend on the earlier ones.
 

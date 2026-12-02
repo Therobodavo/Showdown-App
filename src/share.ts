@@ -1,119 +1,136 @@
-// Sharing used to mean sharing a seed, which made two people who pressed the same
-// buttons end up with the same box. Generation is deliberately random per device
-// now, so the only way to hand someone the exact box on screen is to put the box
-// itself in the link. Names travel as ids (no spaces, lowercase) to keep it short.
+// A share link carries the box itself: generation is random per device, so
+// nothing about a box can be re-derived from settings.
+//
+// The payload stores *indices* into the data the recipient already has rather
+// than names: a species is two characters instead of twelve, a move two instead
+// of ten. Both sides sort the same tables the same way, and a fingerprint of
+// those tables travels with the link, so a link made before the data was
+// regenerated is refused rather than decoded into the wrong Pokémon.
 import LZString from 'lz-string';
 import type { Dataset, DraftBox, DraftMon } from './data/types.ts';
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 
-const id = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+const NATURES = [
+  'Hardy', 'Lonely', 'Brave', 'Adamant', 'Naughty',
+  'Bold', 'Docile', 'Relaxed', 'Impish', 'Lax',
+  'Timid', 'Hasty', 'Serious', 'Jolly', 'Naive',
+  'Modest', 'Mild', 'Quiet', 'Bashful', 'Rash',
+  'Calm', 'Gentle', 'Sassy', 'Careful', 'Quirky',
+];
 
-/** id -> canonical name, so a link restores "Mr. Mime", not "mrmime". */
-function byId(record: Record<string, unknown> | undefined): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const name of Object.keys(record ?? {})) map.set(id(name), name);
-  return map;
+const TYPES = [
+  'Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice', 'Fighting', 'Poison',
+  'Ground', 'Flying', 'Psychic', 'Bug', 'Rock', 'Ghost', 'Dragon', 'Dark',
+  'Steel', 'Fairy',
+];
+
+interface Tables {
+  species: string[];
+  items: string[];
+  moves: string[];
+  abilities: string[];
+  index: Record<string, Map<string, number>>;
+  fingerprint: string;
 }
 
-function title(value: string): string {
-  return value.charAt(0).toUpperCase() + value.slice(1);
+/** Same order on both sides: a plain sort of the data's own keys. */
+function buildTables(dataset: Dataset): Tables {
+  const abilities = new Set(Object.keys(dataset.scores.abilityScores));
+  for (const mon of Object.values(dataset.species)) for (const ability of mon.abilities) if (ability) abilities.add(ability);
+
+  const species = Object.keys(dataset.species).sort();
+  const items = Object.keys(dataset.items ?? {}).sort();
+  const moves = Object.keys(dataset.moves).sort();
+  const list = [...abilities].sort();
+
+  const asMap = (names: string[]) => new Map(names.map((name, position) => [name, position]));
+  const tables = {
+    species,
+    items,
+    moves,
+    abilities: list,
+    index: {
+      species: asMap(species),
+      items: asMap(items),
+      moves: asMap(moves),
+      abilities: asMap(list),
+    },
+  };
+
+  // A change in any table invalidates old links. Sizes plus the ends of each
+  // list are enough to notice one without hashing thousands of strings.
+  const stamp = [species, items, moves, list]
+    .map((names) => `${names.length}:${names[0] ?? ''}:${names[names.length - 1] ?? ''}`)
+    .join('|');
+  return { ...tables, fingerprint: fnv(stamp).toString(36) };
 }
 
-// Numbers go in base 36 at a tenth of their value: a score of 53.7 is "ex7"
-// rather than "53.7", and 148 EVs are "15" rather than "148".
+function fnv(input: string): number {
+  let hash = 2166136261 >>> 0;
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+const position = (tables: Tables, kind: 'species' | 'items' | 'moves' | 'abilities', name: string): string => {
+  const found = tables.index[kind].get(name);
+  if (found === undefined) throw new Error(`${name} is not in the ${kind} table`);
+  return found.toString(36);
+};
+
+/** Numbers go in base 36 at a tenth of their value: 53.7 is "ex7", not "53.7". */
 const tenths = (value: number) => Math.round(value * 10).toString(36);
 const tenthsBack = (value: string) => parseInt(value, 36) / 10;
 
-/** Four characters identify most moves. A token starting with a capital is a
- *  prefix ("Haze"); a lowercase token is the move id itself ("haze"). Prefixes
- *  are only used when they are unambiguous, and decoding fails rather than
- *  guesses, so a renamed move can never silently become another one. */
-function movePrefixes(dataset: Dataset): Map<string, string[]> {
-  const byPrefix = new Map<string, string[]>();
-  for (const name of Object.keys(dataset.moves)) {
-    const key = id(name).slice(0, 4);
-    if (key.length < 4) continue;
-    const list = byPrefix.get(key) ?? [];
-    list.push(name);
-    byPrefix.set(key, list);
-  }
-  return byPrefix;
-}
-
-function encodeMoves(dataset: Dataset, moves: string[]): string {
-  const byPrefix = movePrefixes(dataset);
-  return moves
-    .map((move) => {
-      const key = id(move);
-      const prefix = key.slice(0, 4);
-      const candidates = byPrefix.get(prefix) ?? [];
-      const unique = candidates.length === 1 && id(candidates[0]) === key;
-      return unique ? key.charAt(0).toUpperCase() + key.slice(1, 4) : key;
-    })
-    .join('>');
-}
-
-function decodeMoves(dataset: Dataset, raw: string): string[] | null {
-  const byPrefix = movePrefixes(dataset);
-  const moveById = byId(dataset.moves);
-  const out: string[] = [];
-  for (const token of raw.split('>')) {
-    if (/^[A-Z]/.test(token)) {
-      const candidates = byPrefix.get(token.toLowerCase()) ?? [];
-      if (candidates.length !== 1) return null;
-      out.push(candidates[0]);
-    } else {
-      const move = moveById.get(token);
-      if (!move) return null;
-      out.push(move);
-    }
-  }
-  return out;
-}
-
-function encodeMon(dataset: Dataset, mon: DraftMon): string {
-  const breakdown = [mon.breakdown.speed, mon.breakdown.bulk, mon.breakdown.ability, mon.breakdown.item, mon.breakdown.moves];
+function encodeMon(tables: Tables, mon: DraftMon): string {
+  const ability = tables.index.abilities.get(mon.ability) ?? 0;
+  const tera = mon.tera ? TYPES.indexOf(mon.tera) : -1;
   return [
-    id(mon.species),
-    mon.item ? id(mon.item) : '',
-    id(mon.ability),
-    id(mon.nature),
-    // EVs are always multiples of four, so they divide down without loss.
-    mon.evs.map((ev) => Math.round(ev / 4).toString(36)).join('/'),
-    encodeMoves(dataset, mon.moves),
+    position(tables, 'species', mon.species),
+    mon.item ? position(tables, 'items', mon.item) : '',
+    ability.toString(36),
+    // Nature is one of 25 fixed names, so it is one character.
+    Math.max(0, NATURES.indexOf(mon.nature)).toString(36),
+    // EVs are multiples of four, so they divide down exactly; two characters
+    // each keeps the field a fixed width nothing can shift.
+    mon.evs.map((ev) => Math.round(ev / 4).toString(36).padStart(2, '0')).join(''),
+    mon.moves.map((move) => position(tables, 'moves', move)).join('>'),
     tenths(mon.score),
-    breakdown.map(tenths).join('/'),
-    mon.tera ? id(mon.tera) : '',
+    [mon.breakdown.speed, mon.breakdown.bulk, mon.breakdown.ability, mon.breakdown.item, mon.breakdown.moves]
+      .map(tenths)
+      .join('/'),
+    tera >= 0 ? tera.toString(36) : '',
   ].join('|');
 }
 
 /** The box, as the `b` parameter of a share link. */
 export function encodeBoxes(boxes: DraftBox[], dataset: Dataset): string {
+  const tables = buildTables(dataset);
   const body = boxes
     // `~`, `|` and `;` are the separators, so a label can't contain them.
     .map(
       (box) =>
-        `${encodeURIComponent(box.label.replace(/[~|;]/g, ' '))}|${box.mons.map((mon) => encodeMon(dataset, mon)).join(';')}`,
+        `${encodeURIComponent(box.label.replace(/[~|;]/g, ' '))}|${box.mons.map((mon) => encodeMon(tables, mon)).join(';')}`,
     )
     .join('~');
-  return `${VERSION}.${LZString.compressToEncodedURIComponent(body)}`;
+  return `${VERSION}.${tables.fingerprint}.${LZString.compressToEncodedURIComponent(body)}`;
 }
 
-/** Reads a link back. Returns null for anything unexpected, so a stale or edited
- *  link shows nothing rather than a half-built box. */
+/** Reads a link back. Returns null for anything unexpected — a stale payload, a
+ *  different data build, a truncated link — rather than a half-built box. */
 export function decodeBoxes(payload: string, dataset: Dataset): DraftBox[] | null {
-  const dot = payload.indexOf('.');
-  if (dot === -1 || payload.slice(0, dot) !== VERSION) return null;
-  const body = LZString.decompressFromEncodedURIComponent(payload.slice(dot + 1));
-  if (!body) return null;
+  const [version, fingerprint, ...rest] = payload.split('.');
+  const packed = rest.join('.');
+  if (version !== VERSION || !packed) return null;
 
-  const speciesById = byId(dataset.species);
-  // Items live in items.json, but the scoring table also carries every canonical
-  // name, so a link still restores "Pecha Berry" from a bare generation file.
-  const itemById = byId(dataset.items);
-  for (const [key, value] of byId(dataset.scores.itemScores)) if (!itemById.has(key)) itemById.set(key, value);
-  const abilityById = byId(dataset.scores.abilityScores);
+  const tables = buildTables(dataset);
+  if (fingerprint !== tables.fingerprint) return null;
+
+  const body = LZString.decompressFromEncodedURIComponent(packed);
+  if (!body) return null;
 
   const boxes: DraftBox[] = [];
   for (const part of body.split('~')) {
@@ -121,33 +138,37 @@ export function decodeBoxes(payload: string, dataset: Dataset): DraftBox[] | nul
     // split on the first one only.
     const bar = part.indexOf('|');
     if (bar === -1) return null;
-    const rawLabel = part.slice(0, bar);
+    const label = decodeURIComponent(part.slice(0, bar));
     const rawMons = part.slice(bar + 1);
 
     const mons: DraftMon[] = [];
     for (const raw of rawMons.split(';')) {
       const [sp, item, ability, nature, evs, moveIds, score, breakdown, tera] = raw.split('|');
-      const species = speciesById.get(sp);
+      const species = tables.species[parseInt(sp, 36)];
       if (!species) return null;
       const data = dataset.species[species];
+
+      const evValues = (evs ?? '').match(/.{2}/g)?.map((pair) => parseInt(pair, 36) * 4);
+      if (!evValues || evValues.length !== 6) return null;
+
+      const moves = (moveIds ?? '').split('>').map((index) => tables.moves[parseInt(index, 36)]);
       // 1–4 moves: Ditto is forced to Transform alone.
-      const moves = decodeMoves(dataset, moveIds ?? '');
-      if (!moves || moves.length === 0 || moves.length > 4) return null;
-      const evValues = (evs ?? '').split('/').map((value) => parseInt(value, 36) * 4);
-      if (evValues.length !== 6 || evValues.some((value) => !Number.isFinite(value))) return null;
+      if (moves.length === 0 || moves.length > 4 || moves.some((move) => !move)) return null;
+
       const numbers = (breakdown ?? '').split('/').map(tenthsBack);
       if (numbers.length !== 5 || numbers.some((value) => !Number.isFinite(value))) return null;
 
+      const teraIndex = tera ? parseInt(tera, 36) : -1;
       mons.push({
         species,
         baseSpecies: data.base,
         types: data.types,
-        ability: (ability && abilityById.get(ability)) || title(ability ?? ''),
-        item: (item && itemById.get(item)) || (item ? title(item) : ''),
-        nature: title(nature ?? ''),
+        ability: tables.abilities[parseInt(ability ?? '0', 36)] ?? '',
+        item: item ? (tables.items[parseInt(item, 36)] ?? '') : '',
+        nature: NATURES[parseInt(nature ?? '0', 36)] ?? 'Hardy',
         evs: evValues,
         moves,
-        tera: tera ? title(tera) : undefined,
+        tera: teraIndex >= 0 ? TYPES[teraIndex] : undefined,
         score: tenthsBack(score ?? '0'),
         breakdown: {
           speed: numbers[0],
@@ -160,7 +181,7 @@ export function decodeBoxes(payload: string, dataset: Dataset): DraftBox[] | nul
       });
     }
     if (mons.length === 0) return null;
-    boxes.push({ label: decodeURIComponent(rawLabel), mons, rejected: [] });
+    boxes.push({ label, mons, rejected: [] });
   }
   return boxes.length > 0 ? boxes : null;
 }
