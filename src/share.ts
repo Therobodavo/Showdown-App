@@ -3,13 +3,18 @@
 //
 // The payload stores *indices* into the data the recipient already has rather
 // than names: a species is two characters instead of twelve, a move two instead
-// of ten. Both sides sort the same tables the same way, and a fingerprint of
-// those tables travels with the link, so a link made before the data was
-// regenerated is refused rather than decoded into the wrong Pokémon.
+// of ten.
+//
+// ORDER MATTERS. The tables below are the data's own key order, and an index is
+// meaningless without it. Never reorder or remove entries in the generated files
+// — always append. Adding a batch of items or a new generation at the end keeps
+// every existing link valid; inserting one in the middle silently shifts every
+// index after it. The payload carries the table lengths so a link made against
+// larger data is refused rather than decoded into the wrong Pokémon.
 import LZString from 'lz-string';
 import type { Dataset, DraftBox, DraftMon } from './data/types.ts';
 
-const VERSION = 'v2';
+const VERSION = 'v3';
 
 const NATURES = [
   'Hardy', 'Lonely', 'Brave', 'Adamant', 'Naughty',
@@ -31,48 +36,37 @@ interface Tables {
   moves: string[];
   abilities: string[];
   index: Record<string, Map<string, number>>;
-  fingerprint: string;
 }
 
-/** Same order on both sides: a plain sort of the data's own keys. */
+/** The data's own key order — see the note at the top of this file. Never sort
+ *  here: sorting would make every link break the moment a name is inserted. */
 function buildTables(dataset: Dataset): Tables {
-  const abilities = new Set(Object.keys(dataset.scores.abilityScores));
-  for (const mon of Object.values(dataset.species)) for (const ability of mon.abilities) if (ability) abilities.add(ability);
+  const abilities = Object.keys(dataset.scores.abilityScores);
+  const known = new Set(abilities);
+  for (const mon of Object.values(dataset.species)) {
+    for (const ability of mon.abilities) if (ability && !known.has(ability)) {
+      known.add(ability);
+      abilities.push(ability);
+    }
+  }
 
-  const species = Object.keys(dataset.species).sort();
-  const items = Object.keys(dataset.items ?? {}).sort();
-  const moves = Object.keys(dataset.moves).sort();
-  const list = [...abilities].sort();
+  const species = Object.keys(dataset.species);
+  const items = Object.keys(dataset.items ?? {});
+  const moves = Object.keys(dataset.moves);
 
   const asMap = (names: string[]) => new Map(names.map((name, position) => [name, position]));
-  const tables = {
+  return {
     species,
     items,
     moves,
-    abilities: list,
+    abilities,
     index: {
       species: asMap(species),
       items: asMap(items),
       moves: asMap(moves),
-      abilities: asMap(list),
+      abilities: asMap(abilities),
     },
   };
-
-  // A change in any table invalidates old links. Sizes plus the ends of each
-  // list are enough to notice one without hashing thousands of strings.
-  const stamp = [species, items, moves, list]
-    .map((names) => `${names.length}:${names[0] ?? ''}:${names[names.length - 1] ?? ''}`)
-    .join('|');
-  return { ...tables, fingerprint: fnv(stamp).toString(36) };
-}
-
-function fnv(input: string): number {
-  let hash = 2166136261 >>> 0;
-  for (let index = 0; index < input.length; index += 1) {
-    hash ^= input.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
 }
 
 const position = (tables: Tables, kind: 'species' | 'items' | 'moves' | 'abilities', name: string): string => {
@@ -116,18 +110,26 @@ export function encodeBoxes(boxes: DraftBox[], dataset: Dataset): string {
         `${encodeURIComponent(box.label.replace(/[~|;]/g, ' '))}|${box.mons.map((mon) => encodeMon(tables, mon)).join(';')}`,
     )
     .join('~');
-  return `${VERSION}.${tables.fingerprint}.${LZString.compressToEncodedURIComponent(body)}`;
+  // Lengths travel with the link: appending to the data leaves a link valid,
+  // while a table that has shrunk means indices no longer line up.
+  // `-`, not `.`: `.` separates the payload's own header fields.
+  const counts = [tables.species, tables.items, tables.moves, tables.abilities].map((names) => names.length).join('-');
+  return `${VERSION}.${counts}.${LZString.compressToEncodedURIComponent(body)}`;
 }
 
 /** Reads a link back. Returns null for anything unexpected — a stale payload, a
  *  different data build, a truncated link — rather than a half-built box. */
 export function decodeBoxes(payload: string, dataset: Dataset): DraftBox[] | null {
-  const [version, fingerprint, ...rest] = payload.split('.');
+  const [version, counts, ...rest] = payload.split('.');
   const packed = rest.join('.');
-  if (version !== VERSION || !packed) return null;
+  if (version !== VERSION || !counts || !packed) return null;
 
   const tables = buildTables(dataset);
-  if (fingerprint !== tables.fingerprint) return null;
+  const expected = counts.split('-').map(Number);
+  const actual = [tables.species, tables.items, tables.moves, tables.abilities].map((names) => names.length);
+  if (expected.length !== 4 || expected.some((size, index) => !Number.isFinite(size) || actual[index] < size)) {
+    return null;
+  }
 
   const body = LZString.decompressFromEncodedURIComponent(packed);
   if (!body) return null;

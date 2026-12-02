@@ -5,6 +5,7 @@ import type { Dataset, Settings } from '../data/types.ts';
 import { generate, generateBox, reroll } from './engine.ts';
 import { exportPaste } from './format.ts';
 import { decodeBoxes, encodeBoxes } from '../share.ts';
+import { parsePaste } from '../import.ts';
 import { numResistances, numWeaknesses, typeEffectiveness } from './typechart.ts';
 
 function readJson<T>(name: string): T {
@@ -118,6 +119,36 @@ test('a share payload stays short enough to paste in a chat message', () => {
 
   const pair = generate({ ...base, boxes: 2, size: 10 }, full);
   assert.ok(encodeBoxes(pair, full).length < 1200, 'two boxes of ten should stay small');
+});
+
+test('a pasted team imports back to the same sets', () => {
+  const full = {
+    ...dataset,
+    items: readJson<Record<string, { gen: number; tags?: string[] }>>('items.json'),
+    scores: readJson<Dataset['scores']>('scoring.json'),
+  };
+  const [box] = generate({ ...base, size: 6 }, full, 'import-test');
+  const { boxes: imported, notes } = parsePaste(exportPaste(box, 6), full);
+  assert.deepEqual(notes, []);
+  assert.equal(imported.length, 1);
+  const shape = (mons: typeof box.mons) =>
+    mons.map((mon) => [mon.species, mon.item, mon.ability, mon.nature, mon.evs, mon.moves, mon.tera ?? '']);
+  assert.deepEqual(shape(imported[0].mons), shape(box.mons));
+});
+
+test('an appended data build keeps links working, a shrunk one does not', () => {
+  const full = {
+    ...dataset,
+    items: readJson<Record<string, { gen: number; tags?: string[] }>>('items.json'),
+    scores: readJson<Dataset['scores']>('scoring.json'),
+  };
+  const payload = encodeBoxes(generate(base, full), full);
+  // Append-only edits leave every existing index alone.
+  const grown = { ...full, moves: { ...full.moves, 'Brand New Move': Object.values(full.moves)[0] } };
+  assert.ok(decodeBoxes(payload, grown), 'appending must not invalidate a link');
+  const shrunk = { ...full, species: { ...full.species } };
+  delete shrunk.species.Abra;
+  assert.equal(decodeBoxes(payload, shrunk), null);
 });
 
 test('a share link from a different data build is refused', () => {

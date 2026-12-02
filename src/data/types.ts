@@ -185,6 +185,8 @@ export interface DraftMon {
   score: number;
   breakdown: ScoreBreakdown;
   attempts: number;
+  /** Pasted in rather than generated: no score was earned, so none is shown. */
+  imported?: boolean;
 }
 
 export interface DraftBox {

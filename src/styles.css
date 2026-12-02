@@ -383,3 +383,49 @@ button.showhide:hover { color: var(--accent); border-color: var(--accent); }
   .top { align-items: flex-start; }
   .seed input { width: 92px; }
 }
+
+.modal {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(6, 8, 14, 0.72);
+  z-index: 20;
+}
+.modal-body {
+  width: min(560px, 100%);
+  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  display: grid;
+  gap: 10px;
+}
+.modal-body h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.modal-body .hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.modal-body textarea {
+  width: 100%;
+  min-height: 180px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  resize: vertical;
+}
+.modal-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}

@@ -11,7 +11,8 @@ import {
   serializeSettings,
   shareUrl,
 } from './config.ts';
-import { generate, reroll } from './scoring/engine.ts';
+import { boxLabel, generate, reroll } from './scoring/engine.ts';
+import { parsePaste } from './import.ts';
 import { challengeCommand, exportPaste, formatGeneration } from './scoring/format.ts';
 import { decodeBoxes } from './share.ts';
 
@@ -365,7 +366,9 @@ function MonCard({ mon, slot, onReroll }: { mon: DraftMon; slot: number; onRerol
           </div>
           {mon.tera && <div className="tera-line">Tera type: {mon.tera}</div>}
         </div>
-        <div className="score" title="Total score, target ±10%">{mon.score.toFixed(1)}</div>
+        <div className="score" title={mon.imported ? 'Imported — sets are not scored' : 'Total score, target ±10%'}>
+          {mon.imported ? '—' : mon.score.toFixed(1)}
+        </div>
       </header>
 
       <dl className="stats">
@@ -388,8 +391,10 @@ function MonCard({ mon, slot, onReroll }: { mon: DraftMon; slot: number; onRerol
 
       <footer>
         <span className="breakdown" title="speed / bulk / ability / item / moves">
-          {mon.breakdown.speed.toFixed(1)} · {mon.breakdown.bulk.toFixed(1)} · {mon.breakdown.ability.toFixed(1)} ·{' '}
-          {mon.breakdown.item.toFixed(1)} · {mon.breakdown.moves.toFixed(1)}
+          {mon.imported
+            ? 'imported'
+            : `${mon.breakdown.speed.toFixed(1)} · ${mon.breakdown.bulk.toFixed(1)} · ${mon.breakdown.ability.toFixed(1)} · ` +
+              `${mon.breakdown.item.toFixed(1)} · ${mon.breakdown.moves.toFixed(1)}`}
         </span>
         <button type="button" className="reroll" onClick={() => onReroll(slot)} title="Re-roll this slot in every box">
           re-roll
@@ -458,6 +463,8 @@ export default function App() {
   const { dataset, error } = useDataset(settings.gens);
   const [toast, setToast] = useState<string | null>(null);
   const [payload, setPayload] = useState<string | null>(shared);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState('');
 
   const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
 
@@ -516,6 +523,27 @@ export default function App() {
     setGenerated({ ...generated, boxes });
   };
 
+  // The import is the fallback for a box too big for a link: it reads the same
+  // text the Copy team button writes, so a 60-mon draft can travel as a paste.
+  const runImport = () => {
+    if (!dataset) return;
+    const { boxes, notes } = parsePaste(importText, dataset);
+    if (boxes.length === 0) {
+      setToast('Nothing imported — no sets could be read');
+      return;
+    }
+    const label = settings.boxes === 2 && boxes.length === 1 ? 'Imported team' : boxLabel(settings, 0);
+    setPayload(null);
+    setGenerated({ settings, boxes: boxes.map((box) => ({ ...box, label })) });
+    setImportOpen(false);
+    setImportText('');
+    setToast(
+      notes.length > 0
+        ? `Imported ${boxes[0].mons.length} sets (${notes.length} note${notes.length === 1 ? '' : 's'})`
+        : `Imported ${boxes[0].mons.length} sets`,
+    );
+  };
+
   return (
     <div className="app">
       <header className="top">
@@ -543,6 +571,9 @@ export default function App() {
             onCopied={setToast}
             disabled={!generated}
           />
+          <button type="button" className="ghost" disabled={!dataset} onClick={() => setImportOpen(true)}>
+            import team
+          </button>
         </div>
       </header>
 
@@ -642,6 +673,33 @@ export default function App() {
           some spreads are odd (next thing to fix).
         </p>
       </footer>
+
+      {importOpen && (
+        <div className="modal" role="dialog" aria-label="Import a team">
+          <div className="modal-body">
+            <h2>Import a team</h2>
+            <p className="hint">
+              Paste Showdown team text — the same text the Copy team button writes. Imported sets keep
+              their species, item, ability, nature, EVs and moves; they are not scored, because scoring
+              happens while a box is built.
+            </p>
+            <textarea
+              value={importText}
+              onChange={(event) => setImportText(event.target.value)}
+              placeholder={'Charizard @ Leftovers\nAbility: Blaze\nEVs: 252 SpA / 4 SpD / 252 Spe\nTimid Nature\n- Flamethrower\n- Roost'}
+              spellCheck={false}
+            />
+            <div className="modal-actions">
+              <button type="button" className="ghost" onClick={() => setImportOpen(false)}>
+                cancel
+              </button>
+              <button type="button" className="primary" disabled={!importText.trim()} onClick={runImport}>
+                import
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toast && <div className="toast">{toast}</div>}
     </div>
