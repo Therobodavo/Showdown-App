@@ -289,6 +289,32 @@ function pickSpecies(args: SlotArgs): SpeciesPick | null {
   return null;
 }
 
+/** What holding `item` is worth to this mon. Kept in one place so a set that has
+ *  already been decided scores the same as one mid-draw. */
+export function itemScoreOf(dataset: Dataset, ability: string, item: string, type1: string, type2: string): number {
+  const { scores } = dataset;
+  if (ability === 'Klutz') return 0;
+
+  let itemScore = scores.itemScores[item] ?? 0;
+  if (item === 'Black Sludge' && (type1 === 'Poison' || type2 === 'Poison')) itemScore = 6;
+
+  const abilityBoost = scores.abilityBoosts[ability];
+  if (abilityBoost) {
+    const direct = abilityBoost[item];
+    if (typeof direct === 'number') {
+      itemScore += direct * CONSTANTS.ABILITY_MODIFIER;
+    } else if (typeof abilityBoost.Consumable === 'number' && isConsumable(item, dataset)) {
+      itemScore += abilityBoost.Consumable * CONSTANTS.ABILITY_MODIFIER;
+    } else if (typeof abilityBoost.Berry === 'number' && isBerry(item)) {
+      itemScore += abilityBoost.Berry * CONSTANTS.ABILITY_MODIFIER;
+    }
+  }
+
+  const redundancies = scores.itemTypeRedundancies[item];
+  if (redundancies && (redundancies[type1] || redundancies[type2])) itemScore = 0;
+  return itemScore;
+}
+
 export function scoreOfMove(settings: Settings, dataset: Dataset, move: string): number {
   const { scores } = dataset;
   if (!settings.doubles) {
@@ -387,6 +413,8 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
     } else {
       item = drawItem(args, mon);
     }
+
+    const drawnItem = item;
 
     // --- stats
     let attack = calculateStat(mon.baseStats.atk, evs[1], 31, natureMod[1], false);
@@ -780,6 +808,12 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
     }
 
     if (item === 'Figy Berry' && natureMinus === 2) item = 'Iapapa Berry';
+
+    // The item can be swapped after it was scored (a "Boosting Item" becomes a
+    // type booster, a Figy Berry becomes Iapapa). Score what the mon ends up
+    // holding, so the number and the item can never disagree — and so a saved or
+    // pasted set can be scored again without knowing what was drawn first.
+    if (item !== drawnItem) itemScore = itemScoreOf(dataset, ability, item, type1, type2);
 
     let totalScore = statScore + abilityScore + itemScore + moveScore;
     if (species === 'Ditto' && ability === 'Imposter') totalScore = target;

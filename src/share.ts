@@ -76,10 +76,6 @@ const position = (tables: Tables, kind: 'species' | 'items' | 'moves' | 'abiliti
   return found.toString(36);
 };
 
-/** Numbers go in base 36 at a tenth of their value: 53.7 is "ex7", not "53.7". */
-const tenths = (value: number) => Math.round(value * 10).toString(36);
-const tenthsBack = (value: string) => parseInt(value, 36) / 10;
-
 function encodeMon(tables: Tables, mon: DraftMon): string {
   const ability = tables.index.abilities.get(mon.ability) ?? 0;
   const tera = mon.tera ? TYPES.indexOf(mon.tera) : -1;
@@ -93,10 +89,8 @@ function encodeMon(tables: Tables, mon: DraftMon): string {
     // each keeps the field a fixed width nothing can shift.
     mon.evs.map((ev) => Math.round(ev / 4).toString(36).padStart(2, '0')).join(''),
     mon.moves.map((move) => position(tables, 'moves', move)).join('>'),
-    // Everything else in the breakdown is derivable from the set; the item
-    // component is not, because a boost item can be drawn directly or swapped in
-    // after scoring. That one number travels, the other four are worked out.
-    tenths(mon.breakdown.item),
+    // No score and no breakdown: all five components are worked out from the set
+    // itself on the other side, so the link doesn't carry numbers it can derive.
     tera >= 0 ? tera.toString(36) : '',
   ].join('|');
 }
@@ -146,7 +140,7 @@ export function decodeBoxes(payload: string, dataset: Dataset, settings: Setting
 
     const mons: DraftMon[] = [];
     for (const raw of rawMons.split(';')) {
-      const [sp, item, ability, nature, evs, moveIds, itemScore, tera] = raw.split('|');
+      const [sp, item, ability, nature, evs, moveIds, tera] = raw.split('|');
       const species = tables.species[parseInt(sp, 36)];
       if (!species) return null;
       const data = dataset.species[species];
@@ -174,14 +168,10 @@ export function decodeBoxes(payload: string, dataset: Dataset, settings: Setting
         attempts: 0,
       };
 
-      // Score the set locally, keeping the one component the link had to carry.
+      // Every number on the card is worked out here rather than carried.
       const scored = scoreSet(dataset, settings, decoded);
-      const breakdown = { ...scored.breakdown, item: tenthsBack(itemScore ?? '0') };
-      decoded.breakdown = breakdown;
-      decoded.score =
-        decoded.species === 'Ditto' && decoded.ability === 'Imposter'
-          ? settings.target
-          : breakdown.speed + breakdown.bulk + breakdown.ability + breakdown.item + breakdown.moves;
+      decoded.breakdown = scored.breakdown;
+      decoded.score = scored.score;
       mons.push(decoded);
     }
     if (mons.length === 0) return null;

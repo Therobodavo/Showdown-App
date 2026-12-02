@@ -150,17 +150,12 @@ test('scoring a finished set reproduces the generator', () => {
     items: readJson<Record<string, { gen: number; tags?: string[] }>>('items.json'),
     scores: readJson<Dataset['scores']>('scoring.json'),
   };
-  const boosters = new Set(Object.values(full.scores.boostingItems));
   let checked = 0;
   let exact = 0;
   const misses: string[] = [];
   for (let round = 0; round < 6; round += 1) {
     for (const box of generate({ ...base, boxes: 2, size: 8 }, full)) {
       for (const mon of box.mons) {
-        // A boost item can be drawn directly or swapped in after scoring, so the
-        // stored item score is genuinely ambiguous for those. Everything else
-        // must match to the last decimal.
-        if (boosters.has(mon.item) || mon.item === 'Iapapa Berry') continue;
         checked += 1;
         const scored = scoreSet(full, base, mon);
         if (Math.abs(scored.score - mon.score) < 1e-9) exact += 1;

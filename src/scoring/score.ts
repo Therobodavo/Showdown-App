@@ -19,6 +19,7 @@ import {
   calculateStat,
   isBerry,
   isConsumable,
+  itemScoreOf,
   scoreOfAbility,
   scoreOfMove,
 } from './engine.ts';
@@ -117,33 +118,9 @@ export function scoreSet(dataset: Dataset, settings: Settings, mon: DraftMon): S
       spatk *= 1.3;
     }
 
-    // Two items are drawn *before* substitution: a "Boosting Item" becomes the
-    // type booster for the set's attacks, and a Figy Berry becomes Iapapa for a
-    // nature that dislikes it. The generator scored the placeholder, so the
-    // stored score reflects that; match it or every such set reads 2 points low.
-    const boosters = new Set(Object.values(scores.boostingItems ?? {}));
-    if (item === 'Iapapa Berry') itemScore = scores.itemScores['Figy Berry'] ?? scores.itemScores[item] ?? 0;
-    else if (boosters.has(item)) itemScore = scores.itemScores['Boosting Item'] ?? scores.itemScores[item] ?? 0;
-    else itemScore = scores.itemScores[item] ?? 0;
-
-    if (item === 'Black Sludge' && (type1 === 'Poison' || type2 === 'Poison')) itemScore = 6;
-    if (item === 'Flame Orb' && ability !== 'Guts' && ability !== 'Water Veil' && type1 !== 'Fire' && type2 !== 'Fire') {
-      attack *= 0.5;
-    }
-
-    if (abilityBoost) {
-      const direct = abilityBoost[item];
-      if (typeof direct === 'number') {
-        itemScore += direct * CONSTANTS.ABILITY_MODIFIER;
-      } else if (typeof abilityBoost.Consumable === 'number' && isConsumable(item, dataset)) {
-        itemScore += abilityBoost.Consumable * CONSTANTS.ABILITY_MODIFIER;
-      } else if (typeof abilityBoost.Berry === 'number' && isBerry(item)) {
-        itemScore += abilityBoost.Berry * CONSTANTS.ABILITY_MODIFIER;
-      }
-    }
-
-    const redundancies = scores.itemTypeRedundancies[item];
-    if (redundancies && (redundancies[type1] || redundancies[type2])) itemScore = 0;
+    // The item is scored through the same helper the generator uses, so a set
+    // that was already decided scores identically to one mid-draw.
+    itemScore = itemScoreOf(dataset, ability, item, type1, type2);
 
     itemBoost = scores.itemBoosts[item];
   }

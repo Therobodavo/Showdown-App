@@ -152,13 +152,10 @@ plain Silvally would silently change its type.
 - A re-roll draws a new mon against what the box already holds and rewrites just that
   slot, so no other mon can change. It is a fresh random draw, not a replay, so it is
   never reproducible — if you want to keep a box, share it before re-rolling.
-- A share payload stores *indices* into the data rather than names, derives the score
-  breakdown locally, and compresses: ~275 characters for one 6-mon box, ~480 for two,
-  ~720 for two boxes of 10 and ~1,010 for a single 30-mon box. Two boxes of 30 come to
-  ~1,920 — just inside Discord's 2,000-character limit.
-- The one number the link still carries is the *item* component of a score. A type
-  booster can be drawn directly or substituted after scoring, and those two are worth
-  different amounts, so it cannot be worked out from the finished set.
+- A share payload stores *indices* into the data rather than names, carries no score at
+  all (every component is recomputed from the set), and compresses: ~250 characters for
+  one 6-mon box, ~455 for two, ~680 for two boxes of 10 and ~975 for a single 30-mon box.
+  Two boxes of 30 come to ~1,850, inside Discord's 2,000-character limit.
 - Those indices only mean anything against the same data order, so the generated files
   are **append-only**: never reorder or remove an entry, always add to the end. A link
   made against larger data is refused (it carries the table lengths) rather than decoded
