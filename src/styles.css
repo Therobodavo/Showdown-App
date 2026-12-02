@@ -144,11 +144,15 @@ input[type="range"] { width: 160px; accent-color: var(--accent); }
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(258px, 1fr));
+  /* Equal rows, so a card with three moves or a long EV line can't make its row
+     shorter than the others when a mon is re-rolled. */
+  grid-auto-rows: 1fr;
   gap: 12px;
 }
 
 .card {
   position: relative;
+  min-height: 258px;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -207,14 +211,28 @@ button.showhide:hover { color: var(--accent); border-color: var(--accent); }
   font-size: 12px;
 }
 .stats dt { color: var(--muted); }
-.stats dd { margin: 0; font-variant-numeric: tabular-nums; }
+.stats dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
-.moves { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+/* Four move slots are always reserved, so a shorter set doesn't shrink the card. */
+.moves { list-style: none; margin: 0; padding: 0; font-size: 13px; min-height: 5.1em; }
 .moves li { padding: 2px 0 2px 10px; border-left: 2px solid var(--line); }
 .moves li + li { margin-top: 1px; }
 
 .card footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
-.breakdown { font-size: 10px; color: #6b778c; font-variant-numeric: tabular-nums; }
+.breakdown {
+  font-size: 10px;
+  color: #6b778c;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .rejected { margin-top: 10px; font-size: 12px; color: var(--muted); }
 .rejected summary { cursor: pointer; }
