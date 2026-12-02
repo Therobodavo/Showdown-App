@@ -677,11 +677,10 @@ export function generateBox(
 
   for (let slot = 0; slot < settings.size; slot += 1) {
     if (consecutiveFailures >= 10) break;
-    const salt = settings.salts[slot] ?? 0;
     const args: SlotArgs = {
       settings,
       dataset,
-      rng: makeRng(`${settings.seed}|${settings.run}|${boxIndex}|${slot}|${salt}`),
+      rng: makeRng(`${settings.seed}|${settings.run}|${boxIndex}|${slot}|base`),
       usedSpecies,
       usedItems,
       blocked,
@@ -712,6 +711,50 @@ export function boxLabel(settings: Settings, boxIndex: number): string {
   return `Box ${boxIndex === 0 ? 'A' : 'B'}`;
 }
 
+/** Builds one replacement mon for `slot`, avoiding everything the rest of the box
+ *  already holds. It replaces a single entry and reads nothing but the box, so the
+ *  other slots cannot move. */
+function rollSlot(
+  settings: Settings,
+  dataset: Dataset,
+  boxIndex: number,
+  slot: number,
+  opIndex: number,
+  excludeSpecies: ReadonlySet<string>,
+  excludeItems: ReadonlySet<string>,
+): DraftMon | null {
+  const args: SlotArgs = {
+    settings,
+    dataset,
+    rng: makeRng(`${settings.seed}|${settings.run}|${boxIndex}|${slot}|reroll${opIndex}`),
+    usedSpecies: new Set(excludeSpecies),
+    usedItems: new Set(excludeItems),
+    blocked: new Set(),
+    itemList: buildItemList(dataset),
+  };
+  return generateSlot(args);
+}
+
+/** Replays the re-roll operations recorded in the settings, in order. Each one
+ *  rewrites exactly one slot of an already-built box. */
+function applyRerolls(
+  box: DraftBox,
+  settings: Settings,
+  dataset: Dataset,
+  boxIndex: number,
+  inheritedSpecies: ReadonlySet<string>,
+): void {
+  settings.rerolls.forEach((slot, opIndex) => {
+    if (slot < 0 || slot >= box.mons.length) return;
+    const others = box.mons.filter((_, index) => index !== slot);
+    const excludeSpecies = new Set(inheritedSpecies);
+    for (const mon of others) excludeSpecies.add(mon.species);
+    const excludeItems = new Set(others.map((mon) => mon.item));
+    const replacement = rollSlot(settings, dataset, boxIndex, slot, opIndex, excludeSpecies, excludeItems);
+    if (replacement) box.mons[slot] = replacement;
+  });
+}
+
 /** Generates every box the settings ask for. */
 export function generate(settings: Settings, dataset: Dataset): DraftBox[] {
   const boxes: DraftBox[] = [];
@@ -720,7 +763,9 @@ export function generate(settings: Settings, dataset: Dataset): DraftBox[] {
     if (settings.uniqueAcrossBoxes) {
       for (const box of boxes) for (const mon of box.mons) excludedSpecies.add(mon.species);
     }
-    boxes.push(generateBox(settings, dataset, i, excludedSpecies));
+    const box = generateBox(settings, dataset, i, excludedSpecies);
+    applyRerolls(box, settings, dataset, i, excludedSpecies);
+    boxes.push(box);
   }
   return boxes;
 }

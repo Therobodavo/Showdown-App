@@ -28,7 +28,7 @@ const base: Settings = {
   uniqueAcrossBoxes: true,
   labels: ['', ''],
   run: 0,
-  salts: [],
+  rerolls: [],
 };
 
 test('type effectiveness matches the Lua implementation for all 18x18 pairs', () => {
@@ -97,30 +97,35 @@ test('every generated set is paste-shaped', () => {
   }
 });
 
-test('re-rolling a slot never disturbs the slots before it', () => {
+test('re-rolling a slot changes that mon and nothing else', () => {
+  const before = generate(base, dataset)[0];
   for (let slot = 0; slot < base.size; slot += 1) {
-    const salts = Array(base.size).fill(0);
-    salts[slot] = 1;
-    const before = generateBox(base, dataset, 0);
-    const after = generateBox({ ...base, salts }, dataset, 0);
+    const after = generate({ ...base, rerolls: [slot] }, dataset)[0];
     assert.notDeepEqual(after.mons[slot], before.mons[slot], 'the re-rolled slot should change');
-    for (let i = 0; i < slot; i += 1) {
+    for (let i = 0; i < base.size; i += 1) {
+      if (i === slot) continue;
       assert.deepEqual(after.mons[i], before.mons[i], `slot ${i} moved when slot ${slot} was re-rolled`);
     }
   }
 });
 
-test('re-rolling a slot keeps the other species in place', () => {
-  const before = generateBox(base, dataset, 0);
-  for (let slot = 0; slot < base.size; slot += 1) {
-    const salts = Array(base.size).fill(0);
-    salts[slot] = 1;
-    const after = generateBox({ ...base, salts }, dataset, 0);
-    for (let i = 0; i < base.size; i += 1) {
-      if (i === slot) continue;
-      assert.equal(after.mons[i].species, before.mons[i].species, `slot ${i} changed species when slot ${slot} was re-rolled`);
-    }
+test('each re-roll avoids what the box already holds', () => {
+  const before = generate(base, dataset)[0];
+  const after = generate({ ...base, rerolls: [2, 5, 2] }, dataset)[0];
+  const species = after.mons.map((mon) => mon.species);
+  const items = after.mons.map((mon) => mon.item);
+  assert.equal(new Set(species).size, species.length);
+  assert.equal(new Set(items).size, items.length);
+  // Only the re-rolled slots differ.
+  for (let i = 0; i < base.size; i += 1) {
+    if (i === 2 || i === 5) continue;
+    assert.deepEqual(after.mons[i], before.mons[i], `slot ${i} moved`);
   }
+});
+
+test('replaying the same settings reproduces a re-rolled box', () => {
+  const settings = { ...base, rerolls: [1, 4] };
+  assert.deepEqual(generate(settings, dataset), generate(settings, dataset));
 });
 
 test('item clause never gives two mons the same item', () => {

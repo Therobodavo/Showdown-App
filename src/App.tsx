@@ -238,11 +238,11 @@ export default function App() {
     if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
   }, [generated]);
 
+  // A re-roll is recorded as an operation, not as a Pokémon: replaying the list
+  // against the seed-generated box reproduces it, so nothing ends up in the URL
+  // that isn't a setting.
   const reroll = (slot: number) => {
-    const salts = [...settings.salts];
-    while (salts.length <= slot) salts.push(0);
-    salts[slot] += 1;
-    regenerate({ ...settings, salts });
+    regenerate({ ...settings, rerolls: [...settings.rerolls, slot] });
   };
 
   return (
@@ -258,7 +258,7 @@ export default function App() {
             <input
               value={settings.seed}
               /* A new seed starts its own series, so the run counter resets. */
-              onChange={(event) => update({ seed: event.target.value, run: 0 })}
+              onChange={(event) => update({ seed: event.target.value, run: 0, rerolls: [] })}
               spellCheck={false}
             />
           </label>
@@ -266,7 +266,9 @@ export default function App() {
             type="button"
             className="primary"
             disabled={!dataset}
-            onClick={() => regenerate(generated ? { ...settings, run: settings.run + 1 } : settings)}
+            onClick={() =>
+              regenerate(generated ? { ...settings, run: settings.run + 1, rerolls: [] } : settings)
+            }
           >
             generate
           </button>
@@ -275,7 +277,7 @@ export default function App() {
             type="button"
             className="ghost"
             disabled={!dataset}
-            onClick={() => regenerate({ ...settings, seed: randomSeed(), run: 0 })}
+            onClick={() => regenerate({ ...settings, seed: randomSeed(), run: 0, rerolls: [] })}
           >
             randomize seed
           </button>

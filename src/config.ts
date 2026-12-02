@@ -20,7 +20,7 @@ export function defaultSettings(): Settings {
     uniqueAcrossBoxes: true,
     labels: ['', ''],
     run: 0,
-    salts: [],
+    rerolls: [],
   };
 }
 
@@ -54,10 +54,11 @@ export function parseSettings(hash: string): Settings {
     uniqueAcrossBoxes: flag('uq', true),
     labels: [params.get('p1') ?? '', params.get('p2') ?? ''],
     run: Math.max(0, Math.round(number('g', 0))),
-    salts: (params.get('r') ?? '')
+    rerolls: (params.get('r') ?? '')
       .split(',')
       .filter((part) => part.trim() !== '')
-      .map((part) => Math.max(0, Math.round(Number(part)) || 0)),
+      .map((part) => Math.round(Number(part)))
+      .filter((slot) => Number.isInteger(slot) && slot >= 0),
   };
 }
 
@@ -75,8 +76,7 @@ export function serializeSettings(settings: Settings): string {
   if (settings.run > 0) params.set('g', String(settings.run));
   if (settings.labels[0].trim()) params.set('p1', settings.labels[0].trim());
   if (settings.labels[1].trim()) params.set('p2', settings.labels[1].trim());
-  const salts = settings.salts.slice(0, settings.size);
-  if (salts.some((salt) => salt !== 0)) params.set('r', salts.join(','));
+  if (settings.rerolls.length > 0) params.set('r', settings.rerolls.join(','));
   return params.toString();
 }
 

@@ -48,7 +48,7 @@ on screen — so a copied link reproduces exactly what you see.
 | Unique items (item clause) | `ic=0` disables | on |
 | Unique species across boxes | `uq=0` disables | on |
 | Player names | `p1`, `p2` | empty |
-| Per-slot re-rolls | `r` | none |
+| Re-rolls, in the order they were asked for | `r=3,7,3` | none |
 
 So "two boxes of 10, one each" is `#b=2&n=10`, and "one 30-mon pool to draft from" is
 `#n=30`. Same generator, no code change.
@@ -114,9 +114,9 @@ original.
 
 ## Known gaps
 
-- Re-rolling one slot only changes that mon. Species stay put; very occasionally another
-  slot's *item* shifts, because items (and species) are unique within a box and the new
-  mon has to take its item from somewhere.
+- Re-rolls are recorded as operations, not as Pokémon: `r=3,7` means "re-roll slot 3, then
+  slot 7". Each one draws a new mon against what the box already holds and rewrites just
+  that slot, so no other mon can change.
 - The original's box-wide weather bias is deliberately gone: it never reset, so late picks
   drifted toward weather abusers, and it made every slot depend on the earlier ones.
 

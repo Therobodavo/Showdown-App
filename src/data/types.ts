@@ -92,8 +92,9 @@ export interface Settings {
   /** How many times "generate" has been pressed on this seed. Part of the RNG
    *  derivation, so the same seed steps through the same series of boxes. */
   run: number;
-  /** Per-slot reroll counters; 0 means "first roll". */
-  salts: number[];
+  /** Slots that have been re-rolled, in the order the re-rolls were asked for.
+   *  Replaying them reproduces the box without putting any Pokémon in the URL. */
+  rerolls: number[];
 }
 
 export interface ScoreBreakdown {
