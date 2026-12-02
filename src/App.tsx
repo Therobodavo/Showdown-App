@@ -478,6 +478,11 @@ export default function App() {
 
   const regenerate = () => {
     if (!dataset) return;
+    // A shared box can't be generated again — it only exists in the link — so
+    // replacing it is worth a question rather than a click you can't undo.
+    if (payload && generated && !window.confirm('Generate a new random box? This replaces the shared box from the link.')) {
+      return;
+    }
     setPayload(null);
     // Every press is a fresh roll: nothing about the box is derivable from the URL.
     setGenerated({ settings, boxes: generate(settings, dataset) });

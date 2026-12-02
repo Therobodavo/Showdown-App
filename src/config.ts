@@ -96,7 +96,9 @@ function parseGens(raw: string): number[] {
 export function payloadFromHash(hash: string): string | null {
   const params = new URLSearchParams(hash.replace(/^#/, ''));
   const payload = params.get('b');
-  return payload && payload.trim() !== '' ? payload : null;
+  // Links made before sharing carried boxes used `b` for the box count (`b=2`),
+  // so anything without the version prefix is not a payload.
+  return payload && /^v\d+\./.test(payload) ? payload : null;
 }
 
 export function parseSettings(hash: string): Settings {

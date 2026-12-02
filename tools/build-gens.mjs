@@ -191,6 +191,15 @@ for (const item of Dex.items.all()) {
   items[item.name] = { gen: 7, tags: ['z'], zType: type };
 }
 
+// A few items are assigned by the generator itself rather than drawn from the
+// pool: a "Boosting Item" becomes the type booster for the mon's attacks, and a
+// Figy Berry becomes Iapapa for a nature that dislikes it. Without an entry here
+// they exist in boxes but not in the data, so a shared link can't name them.
+for (const item of [...new Set([...Object.values(scores.boostingItems ?? {}), 'Iapapa Berry'])]) {
+  if (!items[item]) items[item] = { gen: Dex.items.get(item)?.gen ?? 4 };
+  if (scores.itemScores[item] === undefined) scores.itemScores[item] = 1;
+}
+
 // Items a form requires (plates, memories, masks) are never drawn at random — the
 // form brings them — but they still need a score or the set fails validation.
 for (const mon of Dex.species.all()) {
