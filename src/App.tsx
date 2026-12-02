@@ -322,9 +322,13 @@ function MonCard({ mon, slot, onReroll }: { mon: DraftMon; slot: number; onRerol
             {mon.types.map((type) => (
               <span key={type} className="badge" style={{ background: TYPE_COLORS[type] ?? '#666' }}>{type}</span>
             ))}
-            {mon.tera && <span className="badge tera">Tera {mon.tera}</span>}
-            <span className="item">@ {mon.item}</span>
           </div>
+          {/* Always on its own line, so the item is never cut off to keep the
+              cards the same height. */}
+          <div className="item">
+            <span className="held">{mon.item ? `@ ${mon.item}` : 'No item'}</span>
+          </div>
+          {mon.tera && <div className="tera-line">Tera type: {mon.tera}</div>}
         </div>
         <div className="score" title="Total score, target ±10%">{mon.score.toFixed(1)}</div>
       </header>
