@@ -183,7 +183,7 @@ function FiltersMenu({ settings, update }: {
   // something useful instead of always looking the same.
   const flags: Array<[boolean, boolean]> = [
     [settings.itemClause, true],
-    [settings.uniqueAcrossBoxes, true],
+    [settings.uniqueAcrossBoxes, false],
     [settings.fullyEvolvedOnly, false],
     [settings.strictItems, false],
   ];

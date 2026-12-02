@@ -44,7 +44,7 @@ export function defaultSettings(): Settings {
     target: DEFAULT_TARGET,
     fullyEvolvedOnly: false,
     itemClause: true,
-    uniqueAcrossBoxes: true,
+    uniqueAcrossBoxes: false,
     strictItems: false,
     legendary: {
       restricted: { ...LEGENDARY_DEFAULTS.restricted },
@@ -133,7 +133,7 @@ export function parseSettings(hash: string): Settings {
       mythical: parseRange(params.get('my'), LEGENDARY_DEFAULTS.mythical, size),
     },
     itemClause: flag('ic', true),
-    uniqueAcrossBoxes: flag('uq', true),
+    uniqueAcrossBoxes: flag('uq', false),
     strictItems: flag('si', false),
     gimmicks: {
       mega: parseRange(params.get('mg'), GIMMICK_DEFAULTS.mega, size),
@@ -166,7 +166,7 @@ export function serializeSettings(settings: Settings): string {
     }
   }
   if (!settings.itemClause) params.set('ic', '0');
-  if (!settings.uniqueAcrossBoxes) params.set('uq', '0');
+  if (settings.uniqueAcrossBoxes) params.set('uq', '1');
   if (settings.strictItems) params.set('si', '1');
   for (const [key, range, fallback] of [
     ['mg', settings.gimmicks.mega, GIMMICK_DEFAULTS.mega],

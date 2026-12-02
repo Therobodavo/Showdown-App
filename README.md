@@ -53,7 +53,7 @@ only thing that does is the payload the share button writes.
 | Target score | `t` | 55 |
 | Fully evolved only | `fe` | off |
 | Unique items (item clause) | `ic=0` disables | on |
-| Unique species across boxes | `uq=0` disables | on |
+| Unique species across boxes | `uq=1` enables | off |
 | Player names | `p1`, `p2` | empty |
 | Generations the pool draws from (`gs` omitted = all, nothing ticked = all) | `gs=79` | all (1–9) |
 | Items match the selected generations | `si=1` | off |
@@ -64,8 +64,9 @@ So "two boxes of 10, one each" is `#bx=2&n=10`, and "one 30-mon pool to draft fr
 `#n=30`. Same generator, no code change. A link without `b` just carries settings: it
 opens to an empty page, and whatever gets generated there is random.
 
-Unique items and unique species are guarantees of the generator, so those two rules only
-appear in the challenge string when you switch the setting off.
+Unique items and unique species are guarantees of the generator — a box either keeps to
+them or it doesn't — so unique items only appears in the challenge string when you switch
+it off, and unique species only when you switch it on.
 
 ## Publishing
 
