@@ -97,8 +97,34 @@ test('every generated set is paste-shaped', () => {
   }
 });
 
+test('re-rolling a slot never disturbs the slots before it', () => {
+  for (let slot = 0; slot < base.size; slot += 1) {
+    const salts = Array(base.size).fill(0);
+    salts[slot] = 1;
+    const before = generateBox(base, dataset, 0);
+    const after = generateBox({ ...base, salts }, dataset, 0);
+    assert.notDeepEqual(after.mons[slot], before.mons[slot], 'the re-rolled slot should change');
+    for (let i = 0; i < slot; i += 1) {
+      assert.deepEqual(after.mons[i], before.mons[i], `slot ${i} moved when slot ${slot} was re-rolled`);
+    }
+  }
+});
+
+test('re-rolling a slot keeps the other species in place', () => {
+  const before = generateBox(base, dataset, 0);
+  for (let slot = 0; slot < base.size; slot += 1) {
+    const salts = Array(base.size).fill(0);
+    salts[slot] = 1;
+    const after = generateBox({ ...base, salts }, dataset, 0);
+    for (let i = 0; i < base.size; i += 1) {
+      if (i === slot) continue;
+      assert.equal(after.mons[i].species, before.mons[i].species, `slot ${i} changed species when slot ${slot} was re-rolled`);
+    }
+  }
+});
+
 test('item clause never gives two mons the same item', () => {
-  const box = generateBox({ ...base, size: 12, itemClause: true }, dataset, 0);
+  const box = generateBox({ ...base, size: 12 }, dataset, 0);
   const items = box.mons.map((mon) => mon.item);
   assert.equal(new Set(items).size, items.length);
 });

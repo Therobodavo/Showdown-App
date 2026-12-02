@@ -54,6 +54,12 @@ generator can't guarantee them.
 | 9 | Selection silently drops species that can't reach the target, so the pool skews toward generically-strong mons and never tells you what it rejected. | `blocked[species] = true` |
 | 10 | Paste order comes from `pairs(draftPool)` — hash order, so the order changes between runs. Cosmetic but confusing when comparing exports. | export loop |
 
+**Status of #7:** removed in the web port. The carry-over never reset, so late picks drifted
+toward weather abusers — and it also made every slot depend on all the ones before it,
+which is exactly what stopped a single slot from being re-rolled independently. Re-rolls
+needed species and item selection to consume a fixed number of random draws per slot
+(one draw, then a deterministic walk to the first available option) rather than re-drawing.
+
 Worth saying plainly: none of these are reasons the tool is bad. They're the list of
 things a UI makes cheap to fix, one at a time, without touching the tuned scoring.
 

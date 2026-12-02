@@ -114,6 +114,12 @@ original.
 
 ## Known gaps
 
+- Re-rolling one slot only changes that mon. Species stay put; very occasionally another
+  slot's *item* shifts, because items (and species) are unique within a box and the new
+  mon has to take its item from somewhere.
+- The original's box-wide weather bias is deliberately gone: it never reset, so late picks
+  drifted toward weather abusers, and it made every slot depend on the earlier ones.
+
 - Nature and EVs are still rolled at random, unrelated to the chosen moves (this is the
   next change; it occasionally produces an Adamant special attacker).
 - EVs can end on a non-multiple of 4 in the last stat, which Showdown floors.

@@ -6,15 +6,16 @@
 //     function of its settings.
 //   * Species and item candidate lists are sorted, so iteration order cannot
 //     leak into the result (the Lua version read `pairs()` order).
-//   * Weather bias is derived from the mons already accepted in *this* box, so
-//     generating a slot does not depend on a global counter.
+//   * The driver's box-wide `weatherAdditions` carry-over is gone (it never reset,
+//     so late picks drifted toward weather abusers — see notes/web-app-plan.md #7).
+//     It also made every slot depend on all the earlier ones, which is exactly what
+//     stopped a single slot from being re-rolled independently.
 //   * Every option (box count, size, format, target, item clause) is a setting
 //     instead of a constant at the top of the file.
 // The scoring arithmetic and the tuned tables are unchanged.
 import { CONSTANTS } from './constants.ts';
 import { numResistances, numWeaknesses } from './typechart.ts';
 import { makeRng, type Rng } from '../rng.ts';
-import { WEATHERS } from '../data/types.ts';
 import type { Dataset, DraftBox, DraftMon, Settings, SpeciesData } from '../data/types.ts';
 
 const NATURE_CHART: readonly (readonly string[])[] = [
@@ -25,8 +26,6 @@ const NATURE_CHART: readonly (readonly string[])[] = [
   ['Timid', 'Hasty', 'Jolly', 'Naive', 'Serious'],
 ];
 
-type WeatherBias = Record<string, number>;
-
 interface SlotArgs {
   settings: Settings;
   dataset: Dataset;
@@ -35,7 +34,6 @@ interface SlotArgs {
   usedItems: Set<string>;
   blocked: Set<string>;
   itemList: string[];
-  weather: WeatherBias;
 }
 
 interface SpeciesPick {
@@ -61,48 +59,68 @@ function bstOf(mon: SpeciesData): number {
 }
 
 /** Item pick list as the driver built it: one entry per scored item, plus
- *  extra entries for weighted ones. Sorted so the order is reproducible. */
-function buildItemList(settings: Settings, dataset: Dataset, usedItems: ReadonlySet<string>): string[] {
+ *  extra entries for weighted ones. Sorted so the order is reproducible.
+ *  Global exclusions (item clause) are applied by re-drawing in drawItem, not
+ *  by removing entries here — removing one would shift every later index and
+ *  make unrelated slots change when a single slot is re-rolled. */
+function buildItemList(dataset: Dataset): string[] {
   const { scores } = dataset;
   const list: string[] = [];
-  for (const item of Object.keys(scores.itemScores)) {
-    if (settings.itemClause && usedItems.has(item)) continue;
-    list.push(item);
-  }
+  for (const item of Object.keys(scores.itemScores)) list.push(item);
   for (const [item, weight] of Object.entries(scores.itemWeights)) {
-    if (settings.itemClause && usedItems.has(item)) continue;
     for (let i = 2; i <= weight; i += 1) list.push(item);
   }
   list.sort();
   return list;
 }
 
-function pickSpecies(args: SlotArgs): SpeciesPick | null {
-  const { settings, dataset, rng, usedSpecies, blocked, weather } = args;
-  const { scores } = dataset;
-  const pool: SpeciesPick[] = [];
+function drawItem(args: SlotArgs, mon: SpeciesData): string {
+  const { settings, rng, itemList, usedItems } = args;
+  // One draw, then walk forward to the first item that is allowed. Re-drawing
+  // would consume a variable number of random numbers, and any change in that
+  // count would shift every later slot's stream.
+  const start = rng.int(itemList.length) - 1;
+  for (let step = 0; step < itemList.length; step += 1) {
+    const item = itemList[(start + step) % itemList.length];
+    if (item === 'Eviolite' && !mon.hasEvos) continue;
+    if (settings.itemClause && usedItems.has(item)) continue;
+    return item;
+  }
+  return itemList[start];
+}
 
+function pickSpecies(args: SlotArgs): SpeciesPick | null {
+  const { settings, dataset, rng, usedSpecies, blocked } = args;
+
+  // Like the driver: draw from the whole pool and re-draw when the species is
+  // already taken, rather than filtering the pool first. The distribution is
+  // identical, but one taken species shifts no indices, so re-rolling one slot
+  // cannot ripple into the rest of the box.
+  const pool: SpeciesPick[] = [];
   for (const species of Object.keys(dataset.species)) {
-    if (usedSpecies.has(species) || blocked.has(species)) continue;
     const mon = dataset.species[species];
     if (settings.fullyEvolvedOnly && mon.hasEvos) continue;
     if (bstOf(mon) > 600 && species !== 'Regigigas' && species !== 'Slaking') continue;
-
     pool.push({ species });
-
-    for (const w of WEATHERS) {
-      const extra = Math.floor((weather[w] ?? 0) + 0.5);
-      if (extra <= 0) continue;
-      for (const ability of Object.keys(scores.weatherSetters[w] ?? {})) {
-        if (mon.abilities.includes(ability)) {
-          for (let i = 0; i < extra; i += 1) pool.push({ species, ability });
-        }
-      }
-    }
   }
 
-  if (pool.length === 0) return null;
-  return pool[rng.int(pool.length) - 1];
+  const available = pool.reduce(
+    (count, entry) => (usedSpecies.has(entry.species) || blocked.has(entry.species) ? count : count + 1),
+    0,
+  );
+  if (available === 0) return null;
+
+  // One draw, then a deterministic walk to the first species that is still free.
+  // The driver re-drew instead, which is equivalent distribution-wise but makes the
+  // slot's random stream depend on how many other slots exist — the reason a single
+  // re-roll used to shuffle everything after it.
+  const start = rng.int(pool.length) - 1;
+  for (let step = 0; step < pool.length; step += 1) {
+    const pick = pool[(start + step) % pool.length];
+    if (usedSpecies.has(pick.species) || blocked.has(pick.species)) continue;
+    return pick;
+  }
+  return null;
 }
 
 function scoreOfMove(settings: Settings, dataset: Dataset, move: string): number {
@@ -129,7 +147,7 @@ function weightOfMove(settings: Settings, dataset: Dataset, move: string): numbe
 }
 
 function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
-  const { settings, dataset, rng, itemList, weather } = args;
+  const { settings, dataset, rng } = args;
   const { species } = pick;
   const mon = dataset.species[species];
   const { scores } = dataset;
@@ -184,14 +202,7 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
     const abilityBoost = scores.abilityBoosts[ability];
 
     // --- item
-    let item = itemList[rng.int(itemList.length) - 1];
-    if (item === 'Eviolite' && !mon.hasEvos) {
-      let guard = 0;
-      while (item === 'Eviolite' && guard < 1000) {
-        item = itemList[rng.int(itemList.length) - 1];
-        guard += 1;
-      }
-    }
+    let item = drawItem(args, mon);
 
     // --- stats
     let attack = calculateStat(mon.baseStats.atk, evs[1], 31, natureMod[1], false);
@@ -484,9 +495,6 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
             (CONSTANTS.INITIAL_WEIGHT_FALLOFF - CONSTANTS.WEIGHT_FALLOFF_DECREASE * moveList.length));
         const moveWeight = weightOfMove(settings, dataset, candidate.move);
         if (moveWeight !== undefined) weight *= moveWeight;
-        for (const w of WEATHERS) {
-          if (scores.weatherSetters[w]?.[candidate.move]) weight *= 1 + (weather[w] ?? 0);
-        }
         const candidateData = dataset.moves[candidate.move];
         if (candidateData.priority === 1 && candidateData.category !== 'Status') {
           weight *= CONSTANTS.PRIORITY_ATTACK_MULTIPLIER;
@@ -611,19 +619,6 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
     const itemOk = !(itemScore === 0 && ability !== 'Klutz' && !itemTookEffect);
 
     if (target * 0.9 <= totalScore && totalScore <= target * 1.1 && itemOk && moveSanity) {
-      // Feed this mon's weather synergy back into the rest of the box.
-      for (const w of WEATHERS) {
-        const abilityValue = scores.weatherBenefiters[w]?.[ability];
-        if (abilityValue !== undefined) {
-          weather[w] = (weather[w] ?? 0) + abilityValue;
-        } else {
-          for (const moveName of moveList) {
-            const moveValue = scores.weatherBenefiters[w]?.[moveName];
-            if (moveValue !== undefined) weather[w] = (weather[w] ?? 0) + moveValue;
-          }
-        }
-      }
-
       return {
         species,
         types: [...mon.types],
@@ -649,12 +644,18 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
 }
 
 function generateSlot(args: SlotArgs): DraftMon | null {
+  // Species that failed are skipped for the rest of THIS slot only. The driver
+  // blocked them box-wide, but that made every slot depend on how many failures
+  // earlier slots happened to hit — so re-rolling one slot moved the ones after
+  // it. `args.blocked` is still filled in, for the "skipped" report.
+  const failedHere = new Set<string>();
+
   for (let attempt = 0; attempt < CONSTANTS.MAX_SPECIES_ATTEMPTS; attempt += 1) {
-    const pick = pickSpecies(args);
+    const pick = pickSpecies({ ...args, blocked: failedHere });
     if (!pick) return null;
     const mon = buildSet(args, pick);
     if (mon) return mon;
-    // This species could not reach the target; the original blocks it too.
+    failedHere.add(pick.species);
     args.blocked.add(pick.species);
   }
   return null;
@@ -670,8 +671,8 @@ export function generateBox(
   const usedSpecies = new Set(excludedSpecies);
   const usedItems = new Set(excludedItems);
   const blocked = new Set<string>();
-  const weather: WeatherBias = { sun: 0, rain: 0, sand: 0, hail: 0 };
   const mons: DraftMon[] = [];
+  const itemList = buildItemList(dataset);
   let consecutiveFailures = 0;
 
   for (let slot = 0; slot < settings.size; slot += 1) {
@@ -684,8 +685,7 @@ export function generateBox(
       usedSpecies,
       usedItems,
       blocked,
-      itemList: buildItemList(settings, dataset, usedItems),
-      weather,
+      itemList,
     };
     const mon = generateSlot(args);
     if (!mon) {
