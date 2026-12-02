@@ -76,6 +76,7 @@ button {
 
 button:hover { border-color: #3d475a; }
 button.copy { border-color: #4a4527; background: #26210f; color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 button.ghost { color: var(--muted); }
 button.reroll { font-size: 12px; padding: 3px 8px; color: var(--muted); }
 
@@ -138,32 +139,10 @@ input[type="range"] { width: 160px; accent-color: var(--accent); }
   gap: 8px;
 }
 
-/* Spoiler-free: content stays mounted but unreadable until peeked at. */
-.card.masked > *:not(.peek) {
-  filter: blur(6px);
-  pointer-events: none;
-  user-select: none;
-}
+button.showhide { font-size: 12px; padding: 3px 10px; color: var(--muted); }
+button.showhide:hover { color: var(--accent); border-color: var(--accent); }
 
-.card .peek {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  border-radius: 12px;
-  border: 1px dashed var(--line);
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.card .peek:hover { border-color: var(--accent); color: var(--accent); }
-
-.hint {
-  margin: 16px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  max-width: 70ch;
-}
+.hidden-note { margin: 0; color: var(--muted); font-size: 12px; }
 
 .card > header { display: flex; gap: 10px; align-items: flex-start; }
 .card img { width: 56px; height: 56px; object-fit: contain; image-rendering: pixelated; flex: none; }

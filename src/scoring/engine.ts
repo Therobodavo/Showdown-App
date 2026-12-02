@@ -680,7 +680,7 @@ export function generateBox(
     const args: SlotArgs = {
       settings,
       dataset,
-      rng: makeRng(`${settings.seed}|${boxIndex}|${slot}|${salt}`),
+      rng: makeRng(`${settings.seed}|${settings.run}|${boxIndex}|${slot}|${salt}`),
       usedSpecies,
       usedItems,
       blocked,

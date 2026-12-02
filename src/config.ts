@@ -19,6 +19,7 @@ export function defaultSettings(): Settings {
     itemClause: true,
     uniqueAcrossBoxes: true,
     labels: ['', ''],
+    run: 0,
     salts: [],
   };
 }
@@ -52,6 +53,7 @@ export function parseSettings(hash: string): Settings {
     itemClause: flag('ic', true),
     uniqueAcrossBoxes: flag('uq', true),
     labels: [params.get('p1') ?? '', params.get('p2') ?? ''],
+    run: Math.max(0, Math.round(number('g', 0))),
     salts: (params.get('r') ?? '')
       .split(',')
       .filter((part) => part.trim() !== '')
@@ -70,6 +72,7 @@ export function serializeSettings(settings: Settings): string {
   if (settings.fullyEvolvedOnly) params.set('fe', '1');
   if (!settings.itemClause) params.set('ic', '0');
   if (!settings.uniqueAcrossBoxes) params.set('uq', '0');
+  if (settings.run > 0) params.set('g', String(settings.run));
   if (settings.labels[0].trim()) params.set('p1', settings.labels[0].trim());
   if (settings.labels[1].trim()) params.set('p2', settings.labels[1].trim());
   const salts = settings.salts.slice(0, settings.size);

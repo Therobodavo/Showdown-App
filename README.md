@@ -11,13 +11,16 @@ Open **https://therobodavo.github.io/Showdown-App/** — there is nothing to ins
 
 1. Choose the shape you want: one shared box, or one box per player.
 2. Set how many Pokémon, format, target score.
-3. Copy the link (or just the address bar) and send it. Whoever opens it sees the same
+3. Press **generate** for another box without changing the seed, or **randomize seed** to
+   start a different series. Both are recorded in the link, so a specific box can be
+   returned to (or sent) exactly.
+4. Copy the link (or just the address bar) and send it. Whoever opens it sees the same
    box, the same settings, the same re-rolls.
 
-Contents start **hidden** — so you can generate a box for the other player without
-spoiling it — and you click a card to peek. That's a local preference (remembered in your
-browser), not part of the link: whoever opens the URL sees their own box normally.
-Use **show contents** / **hide contents** in the top bar to switch.
+Each box starts **hidden** — so you can generate one for the other player without
+spoiling it — with a **Show** / **Hide** toggle in the box header, next to the mon count.
+While hidden the cards aren't rendered at all, not just covered up. This is per browser,
+not part of the link: whoever opens the URL presses Show and sees their own box.
 4. Use the **Copy team** button on each box for the Showdown paste, and **Copy challenge**
    for the `/challenge` command.
 
@@ -31,6 +34,7 @@ Every control is part of the link. Change anything and the URL updates itself.
 | Setting | URL param | Default |
 | --- | --- | --- |
 | Seed | `s` | random |
+| Generate count (same seed, next box) | `g` | 0 |
 | One shared box / one box each | `b` | one shared box |
 | Pokémon per box | `n` | 10 |
 | Doubles / singles | `fmt=s` | doubles |

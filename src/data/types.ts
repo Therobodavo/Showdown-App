@@ -89,6 +89,9 @@ export interface Settings {
   /** Keep the two boxes free of duplicate species. */
   uniqueAcrossBoxes: boolean;
   labels: [string, string];
+  /** How many times "generate" has been pressed on this seed. Part of the RNG
+   *  derivation, so the same seed steps through the same series of boxes. */
+  run: number;
   /** Per-slot reroll counters; 0 means "first roll". */
   salts: number[];
 }

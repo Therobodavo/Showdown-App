@@ -27,6 +27,7 @@ const base: Settings = {
   itemClause: true,
   uniqueAcrossBoxes: true,
   labels: ['', ''],
+  run: 0,
   salts: [],
 };
 
@@ -64,6 +65,18 @@ test('a box is fully determined by its settings', () => {
   assert.equal(first.mons.length, base.size);
 });
 
+test('generate steps to a new box without changing the seed', () => {
+  const first = generateBox(base, dataset, 0);
+  const second = generateBox({ ...base, run: 1 }, dataset, 0);
+  assert.equal(first.mons.length, second.mons.length);
+  assert.notDeepEqual(
+    first.mons.map((mon) => mon.species),
+    second.mons.map((mon) => mon.species),
+  );
+  // and it is still reproducible
+  assert.deepEqual(generateBox({ ...base, run: 1 }, dataset, 0), second);
+});
+
 test('a different seed produces a different box', () => {
   const a = generateBox(base, dataset, 0);
   const b = generateBox({ ...base, seed: 'otherseed' }, dataset, 0);
@@ -76,7 +89,9 @@ test('every generated set is paste-shaped', () => {
   const paste = exportPaste(box);
   for (const mon of box.mons) {
     assert.match(paste, new RegExp(`${mon.species.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} @ `));
-    assert.equal(mon.moves.length, 4);
+    // Not necessarily four: Ditto is forced to exactly Transform, and a species can
+    // run out of acceptable candidates. Showdown accepts 1-4 moves.
+    assert.ok(mon.moves.length >= 1 && mon.moves.length <= 4, `${mon.species} has ${mon.moves.length} moves`);
     assert.ok(mon.evs.reduce((sum, ev) => sum + ev, 0) > 0);
     assert.ok(mon.evs.every((ev) => ev >= 0 && ev <= 252));
   }
