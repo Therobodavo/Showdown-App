@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import type { Dataset, Settings } from '../data/types.ts';
+import { generate, generateBox } from './engine.ts';
+import { exportPaste } from './format.ts';
+import { numResistances, numWeaknesses, typeEffectiveness } from './typechart.ts';
+
+function readJson<T>(name: string): T {
+  return JSON.parse(readFileSync(new URL(`../data/${name}`, import.meta.url), 'utf8')) as T;
+}
+
+const dataset = readJson<Dataset>('gen6.json');
+const fixture = readJson<{
+  types: string[];
+  single: Record<string, Record<string, number>>;
+  defensive: Array<{ t1: string; t2: string; weak: number; resist: number }>;
+}>('typechart-fixture.json');
+
+const base: Settings = {
+  seed: 'testseed',
+  boxes: 1,
+  size: 6,
+  doubles: true,
+  target: 55,
+  fullyEvolvedOnly: false,
+  itemClause: true,
+  uniqueAcrossBoxes: true,
+  labels: ['', ''],
+  salts: [],
+};
+
+test('type effectiveness matches the Lua implementation for all 18x18 pairs', () => {
+  for (const moveType of fixture.types) {
+    for (const defenderType of fixture.types) {
+      assert.equal(
+        typeEffectiveness(dataset.scores.typeChart, moveType, defenderType, ''),
+        fixture.single[moveType][defenderType],
+        `${moveType} attacking ${defenderType}`,
+      );
+    }
+  }
+});
+
+test('weakness and resistance counts match the Lua implementation', () => {
+  for (const row of fixture.defensive) {
+    assert.equal(
+      numWeaknesses(dataset.scores.typeChart, row.t1, row.t2),
+      row.weak,
+      `weaknesses for ${row.t1}/${row.t2 || '-'}`,
+    );
+    assert.equal(
+      numResistances(dataset.scores.typeChart, row.t1, row.t2),
+      row.resist,
+      `resistances for ${row.t1}/${row.t2 || '-'}`,
+    );
+  }
+});
+
+test('a box is fully determined by its settings', () => {
+  const first = generateBox(base, dataset, 0);
+  const second = generateBox(base, dataset, 0);
+  assert.deepEqual(second, first);
+  assert.equal(first.mons.length, base.size);
+});
+
+test('a different seed produces a different box', () => {
+  const a = generateBox(base, dataset, 0);
+  const b = generateBox({ ...base, seed: 'otherseed' }, dataset, 0);
+  const signature = (box: typeof a) => box.mons.map((mon) => mon.species).sort().join(',');
+  assert.notEqual(signature(a), signature(b));
+});
+
+test('every generated set is paste-shaped', () => {
+  const box = generateBox(base, dataset, 0);
+  const paste = exportPaste(box);
+  for (const mon of box.mons) {
+    assert.match(paste, new RegExp(`${mon.species.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} @ `));
+    assert.equal(mon.moves.length, 4);
+    assert.ok(mon.evs.reduce((sum, ev) => sum + ev, 0) > 0);
+    assert.ok(mon.evs.every((ev) => ev >= 0 && ev <= 252));
+  }
+});
+
+test('item clause never gives two mons the same item', () => {
+  const box = generateBox({ ...base, size: 12, itemClause: true }, dataset, 0);
+  const items = box.mons.map((mon) => mon.item);
+  assert.equal(new Set(items).size, items.length);
+});
+
+test('two boxes do not share species when uniqueness is on', () => {
+  const boxes = generate({ ...base, boxes: 2, size: 8 }, dataset);
+  const species = boxes.flatMap((box) => box.mons.map((mon) => mon.species));
+  assert.equal(new Set(species).size, species.length);
+});
+
+test('boxes keep the requested size', () => {
+  const boxes = generate({ ...base, boxes: 2, size: 5 }, dataset);
+  assert.deepEqual(
+    boxes.map((box) => box.mons.length),
+    [5, 5],
+  );
+});

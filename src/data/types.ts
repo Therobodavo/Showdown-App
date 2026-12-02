@@ -1,0 +1,126 @@
+// Shapes of the generated dataset (src/data/gen6.json, produced by
+// tools/build-data.mjs) and of the settings that drive generation.
+
+export interface SpeciesData {
+  num: number;
+  types: string[];
+  abilities: [string, string, string];
+  baseStats: { hp: number; atk: number; def: number; spa: number; spd: number; spe: number };
+  hasEvos: boolean;
+}
+
+export interface MoveData {
+  type: string;
+  category: 'Physical' | 'Special' | 'Status';
+  basePower?: number;
+  /** `1` means "never misses" in the original dump; some entries omit it entirely. */
+  accuracy?: number | boolean;
+  hasSecondary: boolean;
+  contact: boolean;
+  punch: boolean;
+  bite: boolean;
+  recoil: boolean;
+  multihit: number;
+  pulse: boolean;
+  heal: boolean;
+  priority: number;
+  /** 0 = single target, 1 = all adjacent, 2 = all adjacent foes. */
+  target: number;
+  num: number;
+}
+
+export interface Scores {
+  abilityScores: Record<string, number>;
+  moveScores: Record<string, number>;
+  itemScores: Record<string, number>;
+  typeChart: Record<string, { damageTaken: Record<string, number> }>;
+  boostingItems: Record<string, string>;
+  abilityBoosts: Record<string, AbilityBoost>;
+  itemBoosts: Record<string, Record<string, number>>;
+  itemTypeRedundancies: Record<string, Record<string, boolean>>;
+  nonBerryConsumables: Record<string, boolean>;
+  physicalSetup: Record<string, boolean>;
+  specialSetup: Record<string, boolean>;
+  defensiveSetup: Record<string, boolean>;
+  moveWeights: Record<string, number>;
+  itemWeights: Record<string, number>;
+  typeScores: Record<string, number[]>;
+  redundantMoves: Record<string, Record<string, boolean>>;
+  singlesBanlist: Record<string, boolean>;
+  singlesRescored: {
+    abilities: Record<string, number>;
+    moves: Record<string, number>;
+  };
+  fixedDamageMoves: Record<string, boolean>;
+  weatherSetters: Record<string, Record<string, boolean>>;
+  weatherBenefiters: Record<string, Record<string, number>>;
+}
+
+export interface AbilityBoost {
+  index?: number;
+  boost?: number;
+  category?: string;
+  add?: number;
+  Consumable?: number;
+  Berry?: number;
+  [itemName: string]: number | string | undefined;
+}
+
+export interface Dataset {
+  source: string;
+  species: Record<string, SpeciesData>;
+  moves: Record<string, MoveData>;
+  learnsets: Record<string, string[]>;
+  scores: Scores;
+}
+
+/** Everything a box depends on. This is exactly what travels in the URL. */
+export interface Settings {
+  seed: string;
+  /** How many boxes to generate (1 = one shared pool, 2 = one per player). */
+  boxes: 1 | 2;
+  /** Pokémon per box. */
+  size: number;
+  doubles: boolean;
+  target: number;
+  fullyEvolvedOnly: boolean;
+  /** Never hand the same item to two mons in one box. */
+  itemClause: boolean;
+  /** Keep the two boxes free of duplicate species. */
+  uniqueAcrossBoxes: boolean;
+  labels: [string, string];
+  /** Per-slot reroll counters; 0 means "first roll". */
+  salts: number[];
+}
+
+export interface ScoreBreakdown {
+  speed: number;
+  bulk: number;
+  ability: number;
+  item: number;
+  moves: number;
+}
+
+export interface DraftMon {
+  species: string;
+  types: string[];
+  ability: string;
+  item: string;
+  nature: string;
+  /** HP, Atk, Def, SpA, SpD, Spe. */
+  evs: number[];
+  moves: string[];
+  score: number;
+  breakdown: ScoreBreakdown;
+  attempts: number;
+}
+
+export interface DraftBox {
+  label: string;
+  mons: DraftMon[];
+  /** Species that could not reach the target score and were skipped. */
+  rejected: string[];
+}
+
+export const WEATHERS = ['sun', 'rain', 'sand', 'hail'] as const;
+export const STAT_NAMES = ['HP', 'Atk', 'Def', 'SpA', 'SpD', 'Spe'] as const;

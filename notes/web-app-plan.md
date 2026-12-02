@@ -2,6 +2,10 @@
 
 Planning doc. Written 2026-12-01 after reading and running `OwenThing/` end to end.
 
+> **Status:** phase 1 (A + C + F-lite) is built — `npm run dev`. The plan below is kept
+> as written; §3 (weak spots) and §6 (limits) still describe the current state, since
+> nature/EV generation and legality are untouched.
+
 ---
 
 ## 1. What exists today
