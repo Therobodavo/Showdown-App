@@ -49,7 +49,7 @@ on screen — so a copied link reproduces exactly what you see.
 | Unique species across boxes | `uq=0` disables | on |
 | Player names | `p1`, `p2` | empty |
 | Re-rolls per slot, e.g. slot 1 re-rolled 19 times | `r=1:19` | none |
-| Generations the pool draws from | `gs=79` | `6` |
+| Generations the pool draws from (`gs` omitted = all, nothing ticked = all) | `gs=79` | all (6–9) |
 
 So "two boxes of 10, one each" is `#b=2&n=10`, and "one 30-mon pool to draft from" is
 `#n=30`. Same generator, no code change.

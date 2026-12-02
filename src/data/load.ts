@@ -42,8 +42,9 @@ function loadScoring(): Promise<Scores> {
 }
 
 export async function loadDataset(gens: readonly number[]): Promise<Dataset> {
-  const wanted = [...new Set(gens)].sort((a, b) => a - b);
-  if (wanted.length === 0) throw new Error('Select at least one generation');
+  // No generations ticked means "all of them", not "none".
+  const picked = [...new Set(gens)].sort((a, b) => a - b);
+  const wanted = picked.length === 0 ? [...AVAILABLE_GENERATIONS] : picked;
 
   const [scores, ...loaded] = await Promise.all([loadScoring(), ...wanted.map(loadGen)]);
 

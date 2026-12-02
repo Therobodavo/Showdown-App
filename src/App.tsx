@@ -73,6 +73,43 @@ function Toggle({ label, hint, checked, onChange }: {
   );
 }
 
+function GenerationPicker({ gens, onChange }: { gens: number[]; onChange: (gens: number[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const effective = gens.length > 0 ? gens : AVAILABLE_GENERATIONS;
+  const label = effective.length === AVAILABLE_GENERATIONS.length ? 'All generations' : `Gen ${effective.join(', ')}`;
+  return (
+    <div className="dropdown">
+      <button type="button" className="dropdown-button" onClick={() => setOpen((was) => !was)}>
+        {label} <span className="caret">▾</span>
+      </button>
+      {open && (
+        <>
+          <div className="dropdown-backdrop" onClick={() => setOpen(false)} />
+          <div className="dropdown-menu">
+            {AVAILABLE_GENERATIONS.map((gen) => (
+              <label key={gen} className="dropdown-item">
+                <input
+                  type="checkbox"
+                  checked={gens.includes(gen)}
+                  onChange={(event) =>
+                    onChange(
+                      event.target.checked
+                        ? [...gens, gen].sort((a, b) => a - b)
+                        : gens.filter((other) => other !== gen),
+                    )
+                  }
+                />
+                <span>Gen {gen}</span>
+              </label>
+            ))}
+            <p className="dropdown-hint">Nothing ticked means every generation.</p>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function NumberField({ value, min, max, onChange }: {
   value: number;
   min: number;
@@ -310,24 +347,7 @@ export default function App() {
 
         <div className="group">
           <span className="group-label">Generations</span>
-          <div className="segmented">
-            {AVAILABLE_GENERATIONS.map((gen) => (
-              <button
-                key={gen}
-                type="button"
-                className={settings.gens.includes(gen) ? 'on' : ''}
-                title={`Draw from Pokémon up to generation ${gen}`}
-                onClick={() => {
-                  const next = settings.gens.includes(gen)
-                    ? settings.gens.filter((other) => other !== gen)
-                    : [...settings.gens, gen].sort((a, b) => a - b);
-                  if (next.length > 0) update({ gens: next });
-                }}
-              >
-                {gen}
-              </button>
-            ))}
-          </div>
+          <GenerationPicker gens={settings.gens} onChange={(gens) => update({ gens })} />
         </div>
 
         <div className="group">
