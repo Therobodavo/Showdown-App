@@ -1,7 +1,7 @@
 // Settings <-> URL. The URL is the whole share mechanism: if it isn't encoded
 // here, the other player cannot reproduce the box.
-import type { GimmickRange, Settings } from './data/types.ts';
-import { randomSeed } from './rng.ts';
+import type { Dataset, DraftBox, GimmickRange, Settings } from './data/types.ts';
+import { encodeBoxes } from './share.ts';
 
 export const DEFAULT_SIZE = 10;
 export const DEFAULT_TARGET = 55;
@@ -38,7 +38,6 @@ export const GIMMICK_DEFAULTS = {
 
 export function defaultSettings(): Settings {
   return {
-    seed: randomSeed(),
     boxes: 1,
     size: DEFAULT_SIZE,
     doubles: true,
@@ -61,8 +60,6 @@ export function defaultSettings(): Settings {
       total: { min: 0, max: 6 },
     },
     labels: ['', ''],
-    run: 0,
-    rerolls: [],
     gens: [...ALL_GENS],
   };
 }
@@ -94,20 +91,12 @@ function parseGens(raw: string): number[] {
   return gens.length > 0 ? gens : [...ALL_GENS];
 }
 
-/** `r=1:19,4:2` — slot 1 re-rolled 19 times, slot 4 twice. */
-function parseRerolls(raw: string): number[] {
-  const counts: number[] = [];
-  for (const part of raw.split(',')) {
-    // An absent `r` arrives as '', and '' parses to slot 0 — skip it.
-    if (part.trim() === '') continue;
-    const [slotRaw, countRaw] = part.split(':');
-    const slot = Number(slotRaw);
-    const count = countRaw === undefined ? 1 : Number(countRaw);
-    if (!Number.isInteger(slot) || slot < 0) continue;
-    if (!Number.isInteger(count) || count < 1) continue;
-    counts[slot] = Math.min(99, (counts[slot] ?? 0) + count);
-  }
-  return counts;
+/** A share link carries the box in `b`; everything else is just the settings the
+ *  link was generated with. */
+export function payloadFromHash(hash: string): string | null {
+  const params = new URLSearchParams(hash.replace(/^#/, ''));
+  const payload = params.get('b');
+  return payload && payload.trim() !== '' ? payload : null;
 }
 
 export function parseSettings(hash: string): Settings {
@@ -123,12 +112,11 @@ export function parseSettings(hash: string): Settings {
     return raw === null ? fallback : raw !== '0';
   };
 
-  const seed = params.get('s')?.trim();
   const size = clamp(Math.round(number('n', DEFAULT_SIZE)), MIN_SIZE, MAX_SIZE);
 
   return {
-    seed: seed && seed.length > 0 ? seed : randomSeed(),
-    boxes: number('b', 1) >= 2 ? 2 : 1,
+    // `b` is the share payload now, so the box count moved to `bx`.
+    boxes: number('bx', 1) >= 2 ? 2 : 1,
     size,
     doubles: params.get('fmt') !== 's',
     target: clamp(number('t', DEFAULT_TARGET), 40, 70),
@@ -153,8 +141,6 @@ export function parseSettings(hash: string): Settings {
       total: parseRange(params.get('gt'), GIMMICK_DEFAULTS.total, size),
     },
     labels: [params.get('p1') ?? '', params.get('p2') ?? ''],
-    run: Math.max(0, Math.round(number('g', 0))),
-    rerolls: parseRerolls(params.get('r') ?? ''),
     gens: parseGens(params.get('gs') ?? ''),
   };
 }
@@ -162,8 +148,7 @@ export function parseSettings(hash: string): Settings {
 /** Only non-default values are written, so short links stay short. */
 export function serializeSettings(settings: Settings): string {
   const params = new URLSearchParams();
-  params.set('s', settings.seed);
-  if (settings.boxes !== 1) params.set('b', String(settings.boxes));
+  if (settings.boxes !== 1) params.set('bx', String(settings.boxes));
   if (settings.size !== DEFAULT_SIZE) params.set('n', String(settings.size));
   if (!settings.doubles) params.set('fmt', 's');
   if (settings.target !== DEFAULT_TARGET) params.set('t', String(settings.target));
@@ -192,7 +177,6 @@ export function serializeSettings(settings: Settings): string {
       params.set(key, `${range.min}:${range.max}`);
     }
   }
-  if (settings.run > 0) params.set('g', String(settings.run));
   // A partial selection is the only thing worth writing: both "all" and "none"
   // mean every generation.
   if (settings.gens.length > 0 && settings.gens.length < ALL_GENS.length) {
@@ -200,14 +184,15 @@ export function serializeSettings(settings: Settings): string {
   }
   if (settings.labels[0].trim()) params.set('p1', settings.labels[0].trim());
   if (settings.labels[1].trim()) params.set('p2', settings.labels[1].trim());
-  const rerollParts = settings.rerolls
-    .map((count, slot) => (count > 0 ? `${slot}:${count}` : null))
-    .filter((part): part is string => part !== null);
-  if (rerollParts.length > 0) params.set('r', rerollParts.join(','));
   return params.toString();
 }
 
-export function shareUrl(settings: Settings): string {
+/** A link to this exact box. The settings ride along so the recipient sees the
+ *  same shape and filters, but the box itself is in `b` — nothing about it is
+ *  re-derived, so generating or re-rolling on either device can't match it. */
+export function shareUrl(settings: Settings, boxes: DraftBox[], dataset: Dataset): string {
   const base = `${window.location.origin}${window.location.pathname}`;
-  return `${base}#${serializeSettings(settings)}`;
+  const params = new URLSearchParams(serializeSettings(settings));
+  params.set('b', encodeBoxes(boxes, dataset));
+  return `${base}#${params.toString()}`;
 }

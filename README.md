@@ -2,23 +2,25 @@
 
 A draft-box generator for Pokémon Showdown. Pick your settings, get a box of Pokémon with
 full movesets (nature, EVs, ability, item, four moves), copy the paste into Showdown —
-and send the same link to the other player so they get the identical box on their own
-device.
+and share the box so the other player has it on their own device.
+
+Generation is **random every time**: nothing about a box can be re-derived from the URL,
+so two people pressing the same buttons never get the same box. A share link carries the
+box itself — and from there the two of you diverge, because generating and re-rolling are
+random on each device.
 
 ## Using it
 
 Open **https://therobodavo.github.io/Showdown-App/** — there is nothing to install.
 
-The page starts empty and never generates on its own — not even when you open a shared
-link. Press **generate** to build the box the link points at.
+The page starts empty and never generates on its own. Opening a shared link shows the box
+it carries straight away.
 
 1. Choose the shape you want: one shared box, or one box per player.
 2. Set how many Pokémon, format, target score.
-3. Press **generate** for another box without changing the seed, or **randomize seed** to
-   start a different series. Both are recorded in the link, so a specific box can be
-   returned to (or sent) exactly.
-4. Copy the link (or just the address bar) and send it. Whoever opens it sees the same
-   box, the same settings, the same re-rolls.
+3. Press **generate**. Every press is a fresh roll — there is no seed to keep in step.
+4. Press **share this box** and send that link. Whoever opens it sees those exact Pokémon.
+   Anything either of you generates or re-rolls from there is its own random draw.
 
 Each box starts **hidden** — so you can generate one for the other player without
 spoiling it — with a **Show** / **Hide** toggle in the box header, next to the mon count.
@@ -32,15 +34,14 @@ If that URL 404s, GitHub Pages hasn't been enabled for the repo yet — see
 
 ## What you can adjust
 
-Every control is part of the link. Settings take effect when you press **generate** (the
-bar shows *settings changed* until you do), and the URL always describes the box that is
-on screen — so a copied link reproduces exactly what you see.
+Settings take effect when you press **generate** (the bar shows *settings changed* until
+you do). They ride in the link for convenience, but they never determine the box — the
+only thing that does is the payload the share button writes.
 
 | Setting | URL param | Default |
 | --- | --- | --- |
-| Seed | `s` | random |
-| Generate count (same seed, next box) | `g` | 0 |
-| One shared box / one box each | `b` | one shared box |
+| The shared box itself | `b` | absent |
+| One shared box / one box each | `bx` | one shared box |
 | Pokémon per box | `n` | 10 |
 | Doubles / singles | `fmt=s` | doubles |
 | Target score | `t` | 55 |
@@ -48,15 +49,14 @@ on screen — so a copied link reproduces exactly what you see.
 | Unique items (item clause) | `ic=0` disables | on |
 | Unique species across boxes | `uq=0` disables | on |
 | Player names | `p1`, `p2` | empty |
-| Re-rolls per slot, e.g. slot 1 re-rolled 19 times | `r=1:19` | none |
 | Generations the pool draws from (`gs` omitted = all, nothing ticked = all) | `gs=79` | all (1–9) |
-| Box series seed (`s`) and how many times it has been generated (`g`) | `s=demo&g=0` | random seed, `0` |
 | Items match the selected generations | `si=1` | off |
 | Legendary classes, as `min:max` (`rl` restricted, `sl` sub-legendary, `ub` Ultra Beast, `my` mythical) | `rl=1:2&my=0:0` | `0:1` each |
 | Gimmick allowances, as `min:max` (`mg` Mega, `mz` Z-Moves, `mx` Gmax, `mt` Tera, `gt` total) | `mg=1:1&gt=1:3` | `0:1` each, `0:6` total |
 
-So "two boxes of 10, one each" is `#b=2&n=10`, and "one 30-mon pool to draft from" is
-`#n=30`. Same generator, no code change.
+So "two boxes of 10, one each" is `#bx=2&n=10`, and "one 30-mon pool to draft from" is
+`#n=30`. Same generator, no code change. A link without `b` just carries settings: it
+opens to an empty page, and whatever gets generated there is random.
 
 Unique items and unique species are guarantees of the generator, so those two rules only
 appear in the challenge string when you switch the setting off.
@@ -143,9 +143,12 @@ plain Silvally would silently change its type.
 
 ## Known gaps
 
-- Re-rolls are recorded as counts, not as Pokémon: `r=1:19` means "slot 1 has been
-  re-rolled 19 times". Each one draws a new mon against what the box already holds and
-  rewrites just that slot, so no other mon can change.
+- A re-roll draws a new mon against what the box already holds and rewrites just that
+  slot, so no other mon can change. It is a fresh random draw, not a replay, so it is
+  never reproducible — if you want to keep a box, share it before re-rolling.
+- A share payload is compressed but still linear in box size: roughly 660 characters for
+  one 6-mon box, 1.2 KB for two, 1.9 KB for two boxes of 10. Past about 2 KB it will be
+truncated by chat clients like Discord.
 - The original's box-wide weather bias is deliberately gone: it never reset, so late picks
   drifted toward weather abusers, and it made every slot depend on the earlier ones.
 

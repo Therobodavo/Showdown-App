@@ -129,9 +129,9 @@ export interface Dataset {
   items?: Record<string, ItemData>;
 }
 
-/** Everything a box depends on. This is exactly what travels in the URL. */
+/** Everything a box depends on except the randomness: two people with the same
+ *  settings still get different boxes, which is the point. */
 export interface Settings {
-  seed: string;
   /** How many boxes to generate (1 = one shared pool, 2 = one per player). */
   boxes: 1 | 2;
   /** Pokémon per box. */
@@ -156,12 +156,6 @@ export interface Settings {
   /** How many of each gimmick a box may/must carry. `max: 0` turns it off. */
   gimmicks: GimmickSettings;
   labels: [string, string];
-  /** How many times "generate" has been pressed on this seed. Part of the RNG
-   *  derivation, so the same seed steps through the same series of boxes. */
-  run: number;
-  /** How many times each slot has been re-rolled, indexed by slot. Replaying them
-   *  reproduces the box without putting any Pokémon in the URL. */
-  rerolls: number[];
   /** Which generations the pool may draw from. */
   gens: number[];
 }

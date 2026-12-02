@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import type { Dataset, Settings } from '../data/types.ts';
-import { generate, generateBox } from './engine.ts';
+import { generate, generateBox, reroll } from './engine.ts';
 import { exportPaste } from './format.ts';
+import { decodeBoxes, encodeBoxes } from '../share.ts';
 import { numResistances, numWeaknesses, typeEffectiveness } from './typechart.ts';
 
 function readJson<T>(name: string): T {
@@ -18,7 +19,6 @@ const fixture = readJson<{
 }>('typechart-fixture.json');
 
 const base: Settings = {
-  seed: 'testseed',
   boxes: 1,
   size: 6,
   doubles: true,
@@ -42,8 +42,6 @@ const base: Settings = {
   },
   labels: ['', ''],
   gens: [6],
-  run: 0,
-  rerolls: [],
 };
 
 test('type effectiveness matches the Lua implementation for all 18x18 pairs', () => {
@@ -73,30 +71,61 @@ test('weakness and resistance counts match the Lua implementation', () => {
   }
 });
 
-test('a box is fully determined by its settings', () => {
-  const first = generateBox(base, dataset, 0);
-  const second = generateBox(base, dataset, 0);
-  assert.deepEqual(second, first);
-  assert.equal(first.mons.length, base.size);
+const signature = (boxes: ReturnType<typeof generate>) =>
+  boxes.flatMap((box) => box.mons.map((mon) => mon.species)).sort().join(',');
+
+test('generating twice gives two different boxes', () => {
+  // Deliberate: the same link in two hands must not build the same box.
+  const first = generate(base, dataset);
+  const second = generate(base, dataset);
+  assert.equal(first[0].mons.length, base.size);
+  assert.notEqual(signature(first), signature(second));
 });
 
-test('generate steps to a new box without changing the seed', () => {
-  const first = generateBox(base, dataset, 0);
-  const second = generateBox({ ...base, run: 1 }, dataset, 0);
-  assert.equal(first.mons.length, second.mons.length);
-  assert.notDeepEqual(
-    first.mons.map((mon) => mon.species),
-    second.mons.map((mon) => mon.species),
-  );
-  // and it is still reproducible
-  assert.deepEqual(generateBox({ ...base, run: 1 }, dataset, 0), second);
+test('a share link restores the exact box it was made from', () => {
+  // The real app loads the merged pool; item names come from it.
+  const full = {
+    ...dataset,
+    items: readJson<Record<string, { gen: number; tags?: string[] }>>('items.json'),
+    scores: readJson<Dataset['scores']>('scoring.json'),
+  };
+  const boxes = generate({ ...base, boxes: 2, size: 6 }, full);
+  const restored = decodeBoxes(encodeBoxes(boxes, full), full);
+  assert.ok(restored, 'payload should decode');
+  const shape = (value: typeof boxes) =>
+    value.map((box) =>
+      box.mons.map((mon) => [mon.species, mon.item, mon.ability, mon.nature, mon.moves, mon.tera ?? '']),
+    );
+  assert.deepEqual(shape(restored as typeof boxes), shape(boxes));
+  // EVs survive exactly; scores are stored at the one decimal the card shows.
+  const shown = (value: typeof boxes) =>
+    value.map((box) => box.mons.map((mon) => [mon.evs, mon.score.toFixed(1), mon.breakdown.moves.toFixed(1)]));
+  assert.deepEqual(shown(restored as typeof boxes), shown(boxes));
+  assert.deepEqual(restored?.[1].label, boxes[1].label);
+  for (const box of restored ?? []) assert.equal(box.mons.length, 6);
 });
 
-test('a different seed produces a different box', () => {
-  const a = generateBox(base, dataset, 0);
-  const b = generateBox({ ...base, seed: 'otherseed' }, dataset, 0);
-  const signature = (box: typeof a) => box.mons.map((mon) => mon.species).sort().join(',');
-  assert.notEqual(signature(a), signature(b));
+test('a share payload stays short enough to paste in a chat message', () => {
+  const full = {
+    ...dataset,
+    items: readJson<Record<string, { gen: number; tags?: string[] }>>('items.json'),
+    scores: readJson<Dataset['scores']>('scoring.json'),
+  };
+  // Two boxes of ten is the largest common case; Discord truncates at 2000.
+  const boxes = generate({ ...base, boxes: 2, size: 10 }, full);
+  const payload = encodeBoxes(boxes, full);
+  assert.ok(payload.length < 1900, `payload is ${payload.length} chars`);
+});
+
+test('a damaged share link decodes to nothing rather than a half box', () => {
+  const full = {
+    ...dataset,
+    items: readJson<Record<string, { gen: number; tags?: string[] }>>('items.json'),
+    scores: readJson<Dataset['scores']>('scoring.json'),
+  };
+  const payload = encodeBoxes(generate(base, full), full);
+  assert.equal(decodeBoxes('v9.nonsense', full), null);
+  assert.equal(decodeBoxes(payload.slice(0, payload.length - 12), full), null);
 });
 
 test('every move and ability the data can reach has a score', () => {
@@ -141,41 +170,35 @@ test('every generated set is paste-shaped', () => {
   }
 });
 
-function rerolled(slots: number[]): number[] {
-  const counts = Array(base.size).fill(0);
-  for (const slot of slots) counts[slot] += 1;
-  return counts;
-}
-
 test('re-rolling a slot changes that mon and nothing else', () => {
-  const before = generate(base, dataset)[0];
+  const before = generate(base, dataset, 'reroll-test');
   for (let slot = 0; slot < base.size; slot += 1) {
-    const after = generate({ ...base, rerolls: rerolled([slot]) }, dataset)[0];
-    assert.notDeepEqual(after.mons[slot], before.mons[slot], 'the re-rolled slot should change');
+    const after = reroll(base, dataset, before, 0, slot);
+    assert.ok(after, `slot ${slot} should be replaceable`);
+    assert.notDeepEqual(after[0].mons[slot], before[0].mons[slot], 'the re-rolled slot should change');
     for (let i = 0; i < base.size; i += 1) {
       if (i === slot) continue;
-      assert.deepEqual(after.mons[i], before.mons[i], `slot ${i} moved when slot ${slot} was re-rolled`);
+      assert.deepEqual(after[0].mons[i], before[0].mons[i], `slot ${i} moved when slot ${slot} was re-rolled`);
     }
   }
 });
 
-test('each re-roll avoids what the box already holds', () => {
-  const before = generate(base, dataset)[0];
-  const after = generate({ ...base, rerolls: rerolled([2, 5, 2]) }, dataset)[0];
-  const species = after.mons.map((mon) => mon.species);
-  const items = after.mons.map((mon) => mon.item);
+test('a re-roll avoids what the box already holds', () => {
+  const settings = { ...base, size: 10 };
+  const before = generate(settings, dataset, 'reroll-unique');
+  const after = reroll(settings, dataset, before, 0, 2);
+  assert.ok(after);
+  const species = after[0].mons.map((mon) => mon.species);
+  const items = after[0].mons.map((mon) => mon.item);
   assert.equal(new Set(species).size, species.length);
   assert.equal(new Set(items).size, items.length);
-  // Only the re-rolled slots differ.
-  for (let i = 0; i < base.size; i += 1) {
-    if (i === 2 || i === 5) continue;
-    assert.deepEqual(after.mons[i], before.mons[i], `slot ${i} moved`);
-  }
 });
 
-test('replaying the same settings reproduces a re-rolled box', () => {
-  const settings = { ...base, rerolls: rerolled([1, 4]) };
-  assert.deepEqual(generate(settings, dataset), generate(settings, dataset));
+test('a re-roll never mutates the box it was given', () => {
+  const before = generate(base, dataset, 'reroll-copy');
+  const snapshot = structuredClone(before);
+  reroll(base, dataset, before, 0, 0);
+  assert.deepEqual(before, snapshot);
 });
 
 test('item clause never gives two mons the same item', () => {
@@ -264,8 +287,8 @@ test('a pool never hands out an item from a newer generation', () => {
   // Gimmicks off: a Z-Crystal is gen 7 and would otherwise be planned into a
   // Gen 6 box, which is a separate rule from the item pool's own gating.
   const noGimmicks = { mega: { min: 0, max: 0 }, z: { min: 0, max: 0 }, gmax: { min: 0, max: 0 }, tera: { min: 0, max: 0 }, total: { min: 0, max: 0 } };
-  for (let run = 0; run < 8; run += 1) {
-    const box = generateBox({ ...base, gens: [6], strictItems: true, gimmicks: noGimmicks, run }, withItems, 0);
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const box = generateBox({ ...base, gens: [6], strictItems: true, gimmicks: noGimmicks }, withItems, 0);
     for (const mon of box.mons) {
       assert.equal(modern.includes(mon.item), false, `${mon.item} is newer than Gen 6`);
     }
@@ -279,13 +302,12 @@ test('megas stay within the allowance and keep their stone', () => {
   const withItems = { ...dataset, items, scores: readJson<Dataset['scores']>('scoring.json') };
   let seen = 0;
 
-  for (let run = 0; run < 20; run += 1) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
     const box = generateBox(
       {
         ...base,
         gens: [6],
         gimmicks: { ...base.gimmicks, mega: { min: 0, max: 1 }, gmax: { min: 0, max: 0 } },
-        run,
       },
       withItems,
       0,
@@ -318,8 +340,8 @@ test('a Z-Crystal always comes with a move of its type', () => {
   };
 
   let crystals = 0;
-  for (let run = 0; run < 20; run += 1) {
-    const box = generateBox({ ...settings, run }, ds, 0);
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const box = generateBox(settings, ds, 0);
     for (const mon of box.mons) {
       const meta = items[mon.item];
       if (!meta?.tags?.includes('z')) continue;

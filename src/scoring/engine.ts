@@ -15,7 +15,7 @@
 // The scoring arithmetic and the tuned tables are unchanged.
 import { CONSTANTS } from './constants.ts';
 import { numResistances, numWeaknesses } from './typechart.ts';
-import { makeRng, type Rng } from '../rng.ts';
+import { makeRng, randomSeed, type Rng } from '../rng.ts';
 import type {
   Dataset,
   DraftBox,
@@ -880,6 +880,7 @@ export function generateBox(
   boxIndex: number,
   excludedSpecies: ReadonlySet<string> = new Set(),
   excludedItems: ReadonlySet<string> = new Set(),
+  seed: string = randomSeed(),
 ): DraftBox {
   const usedSpecies = new Set(excludedSpecies);
   const usedItems = new Set(excludedItems);
@@ -902,7 +903,7 @@ export function generateBox(
   };
   const plan = planGimmicks(
     settings,
-    makeRng(`${settings.seed}|${settings.run}|${boxIndex}|plan`),
+    makeRng(`${seed}|${boxIndex}|plan`),
     available,
   );
   let consecutiveFailures = 0;
@@ -912,7 +913,7 @@ export function generateBox(
     const args: SlotArgs = {
       settings,
       dataset,
-      rng: makeRng(`${settings.seed}|${settings.run}|${boxIndex}|${slot}|base`),
+      rng: makeRng(`${seed}|${boxIndex}|${slot}|base`),
       usedSpecies,
       usedItems,
       blocked,
@@ -963,15 +964,16 @@ function rollSlot(
   dataset: Dataset,
   boxIndex: number,
   slot: number,
-  opIndex: number,
+  attempt: number,
   excludeSpecies: ReadonlySet<string>,
   excludeItems: ReadonlySet<string>,
   plan: SlotPlan = { tera: false },
+  seed: string = randomSeed(),
 ): DraftMon | null {
   const args: SlotArgs = {
     settings,
     dataset,
-    rng: makeRng(`${settings.seed}|${settings.run}|${boxIndex}|${slot}|reroll${opIndex}`),
+    rng: makeRng(`${seed}|${boxIndex}|${slot}|reroll${attempt}`),
     usedSpecies: new Set(excludeSpecies),
     usedItems: new Set(excludeItems),
     blocked: new Set(),
@@ -983,35 +985,56 @@ function rollSlot(
   return generateSlot(args);
 }
 
-/** Replays the re-roll operations recorded in the settings, in order. Each one
- *  rewrites exactly one slot of an already-built box. */
-function applyRerolls(
-  box: DraftBox,
+/** Replaces one mon in a box that already exists. Nothing is replayed — the new
+ *  mon is drawn fresh, so two people holding the same link diverge the moment
+ *  either of them re-rolls. Returns null when no replacement can be found, in
+ *  which case the box is left exactly as it was. */
+export function reroll(
   settings: Settings,
   dataset: Dataset,
+  boxes: DraftBox[],
   boxIndex: number,
-  inheritedSpecies: ReadonlySet<string>,
-): void {
-  settings.rerolls.forEach((count, slot) => {
-    if (slot >= box.mons.length) return;
-    for (let attempt = 1; attempt <= count; attempt += 1) {
-      const others = box.mons.filter((_, index) => index !== slot);
-      const excludeSpecies = new Set(inheritedSpecies);
-      for (const mon of others) excludeSpecies.add(familyOf(dataset, mon.species));
-      const excludeItems = new Set(others.map((mon) => mon.item));
-      const planned = box.plan?.[slot] ?? { tera: false };
-      const replacement =
-        rollSlot(settings, dataset, boxIndex, slot, attempt, excludeSpecies, excludeItems, planned) ??
-        // The gimmick couldn't be rebuilt (no matching mon or move left), so fall
-        // back to a plain slot rather than leaving the old mon in place.
-        rollSlot(settings, dataset, boxIndex, slot, attempt + 500, excludeSpecies, excludeItems);
-      if (replacement) box.mons[slot] = replacement;
+  slot: number,
+): DraftBox[] | null {
+  const box = boxes[boxIndex];
+  if (!box || slot >= box.mons.length) return null;
+
+  const excludeSpecies = new Set<string>();
+  const excludeItems = new Set<string>();
+  const seed = randomSeed();
+  for (const [index, other] of boxes.entries()) {
+    for (const mon of other.mons) {
+      if (index === boxIndex && mon === box.mons[slot]) continue;
+      // A mon in the other box only blocks this one when boxes share their pool.
+      if (index !== boxIndex && !settings.uniqueAcrossBoxes) continue;
+      excludeSpecies.add(familyOf(dataset, mon.species));
+      if (index === boxIndex && settings.itemClause) excludeItems.add(mon.item);
     }
-  });
+  }
+
+  const planned = box.plan?.[slot] ?? { tera: false };
+  let replacement: DraftMon | null = null;
+  for (let attempt = 1; attempt <= 6 && !replacement; attempt += 1) {
+    replacement =
+      rollSlot(settings, dataset, boxIndex, slot, attempt, excludeSpecies, excludeItems, planned, seed) ??
+      // The gimmick couldn't be rebuilt (no matching mon or move left), so fall
+      // back to a plain slot rather than leaving the old mon in place.
+      rollSlot(settings, dataset, boxIndex, slot, attempt + 500, excludeSpecies, excludeItems, { tera: false }, seed);
+  }
+  if (!replacement) return null;
+
+  return boxes.map((current, index) =>
+    index === boxIndex
+      ? { ...current, mons: current.mons.map((mon, i) => (i === slot ? (replacement as DraftMon) : mon)) }
+      : current,
+  );
 }
 
 /** Generates every box the settings ask for. */
-export function generate(settings: Settings, dataset: Dataset): DraftBox[] {
+/** Generates every box the settings ask for. The seed is a local detail: it is
+ *  fresh on every call and never leaves the page, so two people pressing the
+ *  same button get different boxes. */
+export function generate(settings: Settings, dataset: Dataset, seed: string = randomSeed()): DraftBox[] {
   const boxes: DraftBox[] = [];
   for (let i = 0; i < settings.boxes; i += 1) {
     const excludedSpecies = new Set<string>();
@@ -1020,9 +1043,7 @@ export function generate(settings: Settings, dataset: Dataset): DraftBox[] {
         for (const mon of box.mons) excludedSpecies.add(familyOf(dataset, mon.species));
       }
     }
-    const box = generateBox(settings, dataset, i, excludedSpecies);
-    applyRerolls(box, settings, dataset, i, excludedSpecies);
-    boxes.push(box);
+    boxes.push(generateBox(settings, dataset, i, excludedSpecies, new Set(), seed));
   }
   return boxes;
 }

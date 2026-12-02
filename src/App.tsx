@@ -7,12 +7,13 @@ import {
   MAX_SIZE,
   MIN_SIZE,
   parseSettings,
+  payloadFromHash,
   serializeSettings,
   shareUrl,
 } from './config.ts';
-import { generate } from './scoring/engine.ts';
+import { generate, reroll } from './scoring/engine.ts';
 import { challengeCommand, exportPaste, formatGeneration } from './scoring/format.ts';
-import { randomSeed } from './rng.ts';
+import { decodeBoxes } from './share.ts';
 
 const TYPE_COLORS: Record<string, string> = {
   Normal: '#9fa19f', Fire: '#e62829', Water: '#2980ef', Electric: '#fac000',
@@ -48,11 +49,22 @@ function useDataset(gens: number[]) {
   return { dataset, error };
 }
 
-function CopyButton({ text, label, onCopied }: { text: string; label: string; onCopied: (msg: string) => void }) {
+function CopyButton({
+  text,
+  label,
+  onCopied,
+  disabled = false,
+}: {
+  text: string;
+  label: string;
+  onCopied: (msg: string) => void;
+  disabled?: boolean;
+}) {
   return (
     <button
       type="button"
       className="copy"
+      disabled={disabled || text === ''}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
@@ -292,17 +304,6 @@ function FiltersMenu({ settings, update }: {
                 onChange={(tera) => update({ gimmicks: { ...settings.gimmicks, tera } })}
               />
               {advanced && (
-                <label className="seed">
-                  seed
-                  <input
-                    value={settings.seed}
-                    /* A new seed starts its own series, so the run counter resets. */
-                    onChange={(event) => update({ seed: event.target.value, run: 0, rerolls: [] })}
-                    spellCheck={false}
-                  />
-                </label>
-              )}
-              {advanced && (
                 <GimmickRow
                   label="Total gimmicks"
                   hint="How many gimmick-carrying slots a box has, across all four kinds."
@@ -448,9 +449,14 @@ function BoxPanel({ box, settings, onCopied, onReroll }: {
 }
 
 export default function App() {
-  const [settings, setSettings] = useState<Settings>(() => parseSettings(window.location.hash));
+  // Read once: the payload is what the link carried, and it stays in the URL only
+  // until the visitor does something that produces a box of their own.
+  const [initial] = useState(() => window.location.hash);
+  const [settings, setSettings] = useState<Settings>(() => parseSettings(initial));
+  const [shared] = useState<string | null>(() => payloadFromHash(initial));
   const { dataset, error } = useDataset(settings.gens);
   const [toast, setToast] = useState<string | null>(null);
+  const [payload, setPayload] = useState<string | null>(shared);
 
   const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
 
@@ -462,30 +468,46 @@ export default function App() {
 
   const [generated, setGenerated] = useState<{ settings: Settings; boxes: DraftBox[] } | null>(null);
 
-  const regenerate = (next: Settings) => {
+  // A share link already contains the box, so show it straight away instead of
+  // making the recipient press generate and wonder whether they got the same one.
+  useEffect(() => {
+    if (!dataset || !shared || generated) return;
+    const boxes = decodeBoxes(shared, dataset);
+    if (boxes) setGenerated({ settings, boxes });
+  }, [dataset, shared, generated, settings]);
+
+  const regenerate = () => {
     if (!dataset) return;
-    setSettings(next);
-    setGenerated({ settings: next, boxes: generate(next, dataset) });
+    setPayload(null);
+    // Every press is a fresh roll: nothing about the box is derivable from the URL.
+    setGenerated({ settings, boxes: generate(settings, dataset) });
   };
 
   const dirty = generated !== null && serializeSettings(generated.settings) !== serializeSettings(settings);
 
-  // The URL describes the box that is on screen, not whatever is being edited,
-  // so a copied link always reproduces what the sender is looking at.
+  // A shared payload stays in the address bar while it is what's on screen, so the
+  // link can be passed on. Once the visitor makes a box of their own, the payload is
+  // dropped from the bar: the address must never claim to be a box it isn't.
   useEffect(() => {
-    if (!generated) return;
-    const hash = `#${serializeSettings(generated.settings)}`;
-    if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
-  }, [generated]);
+    if (payload !== null) return;
+    const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    if (!params.has('b')) return;
+    params.delete('b');
+    const hash = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${hash ? `#${hash}` : ''}`);
+  }, [payload]);
 
-  // A re-roll is recorded as a count, not as a Pokémon: replaying the counts
-  // against the seed-generated box reproduces it, so nothing ends up in the URL
-  // that isn't a setting.
-  const reroll = (slot: number) => {
-    const rerolls = [...settings.rerolls];
-    while (rerolls.length <= slot) rerolls.push(0);
-    rerolls[slot] += 1;
-    regenerate({ ...settings, rerolls });
+  // A re-roll draws a brand new mon for that slot in every box. It is not replayed
+  // from a seed, so two people holding the same link diverge the moment either of
+  // them re-rolls — which is the point.
+  const rerollSlot = (slot: number) => {
+    if (!dataset || !generated) return;
+    let boxes = generated.boxes;
+    for (let index = 0; index < boxes.length; index += 1) {
+      boxes = reroll(generated.settings, dataset, boxes, index, slot) ?? boxes;
+    }
+    setPayload(null);
+    setGenerated({ ...generated, boxes });
   };
 
   return (
@@ -493,7 +515,7 @@ export default function App() {
       <header className="top">
         <div>
           <h1>Draft box</h1>
-          <p className="sub">Gen 6 · scored movesets · the whole setup lives in the URL</p>
+          <p className="sub">Scored movesets · every press is a fresh box · share links carry the box itself</p>
         </div>
         <div className="actions">
           <button
@@ -501,27 +523,19 @@ export default function App() {
             className="primary"
             disabled={!dataset}
             title={dirty ? 'Settings changed since this box was generated' : undefined}
-            onClick={() =>
-              regenerate(generated ? { ...settings, run: settings.run + 1, rerolls: [] } : settings)
-            }
+            onClick={regenerate}
           >
             generate
             {dirty && <span className="dot" aria-hidden="true" />}
           </button>
-          <button
-            type="button"
-            className="ghost"
-            disabled={!dataset}
-            onClick={() => regenerate({ ...settings, seed: randomSeed(), run: 0, rerolls: [] })}
-          >
-            randomize seed
-          </button>
-          {/* Shares the box on screen, not the settings being edited: copying after
-              tweaking a filter must not hand over a link to a different box. */}
+          {/* Shares the box on screen. The link carries the box itself, so the
+              recipient sees exactly these Pokémon — and nothing they generate or
+              re-roll from there can match it. */}
           <CopyButton
-            text={shareUrl(generated?.settings ?? settings)}
-            label={generated ? 'share this box' : 'share link'}
+            text={generated && dataset ? shareUrl(generated.settings, generated.boxes, dataset) : ''}
+            label="share this box"
             onCopied={setToast}
+            disabled={!generated}
           />
         </div>
       </header>
@@ -610,14 +624,16 @@ export default function App() {
           box={box}
           settings={generated.settings}
           onCopied={setToast}
-          onReroll={reroll}
+          onReroll={rerollSlot}
         />
       ))}
 
       <footer className="note">
         <p>
-          Same link, same box — settings, seed and re-rolls are all in the URL. Sets are generated by the
-          original scoring rules; nature and EVs are still random, so some spreads are odd (next thing to fix).
+          Every press of generate is a fresh roll — two people never get the same box by accident. Sharing
+          sends the exact box itself, and from there you both diverge: generating and re-rolling are always
+          random. Sets are generated by the original scoring rules; nature and EVs are still random too, so
+          some spreads are odd (next thing to fix).
         </p>
       </footer>
 
