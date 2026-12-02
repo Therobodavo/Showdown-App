@@ -19,6 +19,7 @@ import {
   calculateStat,
   isBerry,
   isConsumable,
+  gimmickAllowsMove,
   itemScoreOf,
   scoreOfAbility,
   scoreOfMove,
@@ -249,6 +250,7 @@ export function scoreSet(dataset: Dataset, settings: Settings, mon: DraftMon): S
     }
 
     if (!doubles && scores.singlesBanlist[moveName]) score = 0;
+    if (!gimmickAllowsMove(settings, moveName)) score = 0;
     if (moveName === 'Hyperspace Fury' && mon.species !== 'Hoopa-Unbound') score = 0;
 
     baseScores.set(moveName, score);

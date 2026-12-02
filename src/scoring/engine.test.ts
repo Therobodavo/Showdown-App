@@ -547,3 +547,45 @@ test('sprites are looked up by base plus forme, not by flattening the name', () 
   const linoone = spriteUrls('Linoone-Galar', 'Linoone-Galar', (name) => names.has(name));
   assert.equal(linoone[linoone.length - 1].split('/').pop(), 'linoone.png');
 });
+
+test('a move that needs a gimmick never appears when that gimmick is off', () => {
+  // Tera Blast is a Normal-type placeholder: legal to learn, useless without
+  // Terastallising, and it carries enough base power to be picked on merit.
+  const full = {
+    ...readJson<Dataset>('gen9.json'),
+    items: readJson<Record<string, { gen: number; tags?: string[] }>>('items.json'),
+    scores: readJson<Dataset['scores']>('scoring.json'),
+  };
+  const off = {
+    ...base,
+    size: 30,
+    gens: [9],
+    gimmicks: {
+      mega: { min: 0, max: 0 },
+      z: { min: 0, max: 0 },
+      gmax: { min: 0, max: 0 },
+      tera: { min: 0, max: 0 },
+      total: { min: 0, max: 0 },
+    },
+  };
+
+  for (const box of generate(off, full)) {
+    for (const mon of box.mons) {
+      assert.ok(!mon.moves.includes('Tera Blast'), `${mon.species} kept Tera Blast with Tera off`);
+    }
+  }
+
+  // With Tera allowed it is legal again: the rule follows the setting rather
+  // than banning the move outright.
+  const on = {
+    ...off,
+    gimmicks: { ...off.gimmicks, tera: { min: 0, max: 6 }, total: { min: 0, max: 6 } },
+  };
+  let seen = false;
+  for (let run = 0; run < 4 && !seen; run += 1) {
+    for (const box of generate(on, full)) {
+      for (const mon of box.mons) if (mon.moves.includes('Tera Blast')) seen = true;
+    }
+  }
+  assert.ok(seen, 'Tera Blast never appears even with Tera switched on');
+});

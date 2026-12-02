@@ -333,6 +333,15 @@ export function scoreOfAbility(settings: Settings, dataset: Dataset, ability: st
   return scores.abilityScores[ability] ?? 0;
 }
 
+/** Moves that do nothing unless the matching gimmick is switched on. Tera Blast
+ *  is a Normal-type placeholder that only becomes a real attack by Terastallising,
+ *  so with Tera off it is a wasted slot and has to score nothing — otherwise the
+ *  learnset hands it out on merit of its 80 base power. */
+export function gimmickAllowsMove(settings: Settings, move: string): boolean {
+  if (move === 'Tera Blast') return settings.gimmicks.tera.max > 0;
+  return true;
+}
+
 function weightOfMove(settings: Settings, dataset: Dataset, move: string): number | undefined {
   if (!settings.doubles && move === 'Protect') return undefined;
   return dataset.scores.moveWeights[move];
@@ -621,6 +630,7 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
       }
 
       if (!doubles && scores.singlesBanlist[moveName]) score = 0;
+      if (!gimmickAllowsMove(settings, moveName)) score = 0;
       if (moveName === 'Hyperspace Fury' && species !== 'Hoopa-Unbound') score = 0;
 
       possibleMoves.push({ move: moveName, score });
