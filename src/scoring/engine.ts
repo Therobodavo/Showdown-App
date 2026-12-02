@@ -16,7 +16,7 @@
 import { CONSTANTS } from './constants.ts';
 import { numResistances, numWeaknesses } from './typechart.ts';
 import { makeRng, type Rng } from '../rng.ts';
-import type { Dataset, DraftBox, DraftMon, Settings, SpeciesData } from '../data/types.ts';
+import type { Dataset, DraftBox, DraftMon, GimmickRange, Settings, SlotPlan, SpeciesData } from '../data/types.ts';
 
 const NATURE_CHART: readonly (readonly string[])[] = [
   ['Hardy', 'Lonely', 'Adamant', 'Naughty', 'Brave'],
@@ -34,9 +34,10 @@ interface SlotArgs {
   usedItems: Set<string>;
   blocked: Set<string>;
   itemList: string[];
-  /** False once the box has used up its allowance of that gimmick. */
-  allowMega: boolean;
-  allowGmax: boolean;
+  /** Every generic Z-Crystal, with the type of move it powers. */
+  crystalList: Array<{ name: string; type: string }>;
+  /** What this slot is meant to carry. */
+  plan: SlotPlan;
 }
 
 interface SpeciesPick {
@@ -104,6 +105,83 @@ function drawItem(args: SlotArgs, mon: SpeciesData): string {
   return itemList[start];
 }
 
+/** A Z-Crystal is only worth anything if the mon can power it, so prefer a type it
+ *  already attacks with. One draw, like every other choice. */
+function drawCrystal(args: SlotArgs, mon: SpeciesData): { name: string; type: string } | null {
+  if (args.crystalList.length === 0) return null;
+  const stab = args.crystalList.filter((crystal) => mon.types.includes(crystal.type));
+  const options = stab.length > 0 ? stab : args.crystalList;
+  return options[args.rng.int(options.length) - 1] ?? null;
+}
+
+/** Assigns each slot the gimmicks it must carry. Minimums are placed first (they
+ *  are guarantees), then remaining slots are filled up to each maximum, with the
+ *  total cap enforced throughout. */
+function planGimmicks(
+  settings: Settings,
+  rng: Rng,
+  available: { mega: boolean; z: boolean; gmax: boolean; tera: boolean },
+): SlotPlan[] {
+  const { mega, z, gmax, tera, total } = settings.gimmicks;
+
+  // A range means "between min and max", so the count is drawn rather than filled
+  // to the top — otherwise every box would carry the maximum of every gimmick.
+  const roll = (range: GimmickRange): number => {
+    const low = Math.min(range.min, range.max);
+    return range.max <= low ? range.max : low + (rng.int(range.max - low + 1) - 1);
+  };
+
+  const entries: SlotPlan[] = [];
+  const forms: Array<['mega' | 'z' | 'gmax', GimmickRange, boolean]> = [
+    ['mega', mega, available.mega],
+    ['z', z, available.z],
+    ['gmax', gmax, available.gmax],
+  ];
+  for (const [tag, range, hasPool] of forms) {
+    if (!hasPool) continue;
+    for (let i = 0; i < roll(range); i += 1) entries.push({ form: tag, tera: false });
+  }
+  if (available.tera) {
+    for (let i = 0; i < roll(tera); i += 1) entries.push({ tera: true });
+  }
+
+  // Totals cap everything, and the minimum is topped up with whatever can exist.
+  const cap = Math.min(total.max, settings.size);
+  while (entries.length > cap) entries.pop();
+  while (entries.length < Math.min(total.min, cap)) {
+    if (available.tera) entries.push({ tera: true });
+    else if (available.mega) entries.push({ form: 'mega', tera: false });
+    else break;
+  }
+
+  const plans: SlotPlan[] = Array.from({ length: settings.size }, () => ({ tera: false }));
+  const order = plans.map((_, index) => index);
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    const j = rng.int(i + 1) - 1;
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  entries.forEach((entry, index) => {
+    const slot = plans[order[index % order.length]];
+    if (entry.form) slot.form = entry.form;
+    else slot.tera = true;
+  });
+  return plans;
+}
+
+function pickTera(rng: Rng, mon: SpeciesData): string {
+  return mon.types[rng.int(mon.types.length) - 1] ?? mon.types[0];
+}
+
+/** Every generic Z-Crystal, keyed by the type of move it powers. */
+function buildCrystalList(dataset: Dataset): Array<{ name: string; type: string }> {
+  const list: Array<{ name: string; type: string }> = [];
+  for (const [name, meta] of Object.entries(dataset.items ?? {})) {
+    if (meta.tags?.includes('z') && meta.zType) list.push({ name, type: meta.zType });
+  }
+  list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return list;
+}
+
 function pickSpecies(args: SlotArgs): SpeciesPick | null {
   const { settings, dataset, rng, usedSpecies, blocked } = args;
 
@@ -119,8 +197,16 @@ function pickSpecies(args: SlotArgs): SpeciesPick | null {
     if (!settings.subLegendary && mon.subLegendary) continue;
     if (!settings.ultraBeast && mon.ultraBeast) continue;
     if (!settings.mythical && mon.mythical) continue;
-    if (mon.mega && !args.allowMega) continue;
-    if (mon.gmax && !args.allowGmax) continue;
+    // The slot's plan decides which kinds of mon can land here at all, so a
+    // minimum is met by construction rather than by luck.
+    const form = args.plan.form;
+    if (form === 'mega') {
+      if (!mon.mega) continue;
+    } else if (form === 'gmax') {
+      if (!mon.gmax) continue;
+    } else if (mon.mega || mon.gmax) {
+      continue;
+    }
     // The cap keeps the pool from being all legendaries; a Mega is supposed to be
     // over it, and its own gimmick allowance controls how many appear.
     if (!mon.mega && !mon.gmax && bstOf(mon) > 600 && species !== 'Regigigas' && species !== 'Slaking') continue;
@@ -187,6 +273,9 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
   const resistances = numResistances(chart, type1, type2);
 
   for (let attempt = 0; attempt < CONSTANTS.MAX_SET_ATTEMPTS; attempt += 1) {
+    // --- Tera type (one of its own types, so it is always a legal choice)
+    const tera = args.plan.tera ? pickTera(rng, mon) : undefined;
+
     // --- nature
     const naturePlus = rng.int(5) + 1;
     const natureMinus = rng.int(5) + 1;
@@ -225,8 +314,20 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
     const abilityBoost = scores.abilityBoosts[ability];
 
     // --- item
-    // A Mega brings its stone; nothing else does, and stones are never drawn.
-    let item = mon.stone ?? drawItem(args, mon);
+    // A Mega brings its stone; a Z slot gets a crystal it can actually power;
+    // everything else draws from the normal pool. Stones and crystals are never
+    // drawn at random.
+    let item: string;
+    let crystal: { name: string; type: string } | null = null;
+    if (mon.stone) {
+      item = mon.stone;
+    } else if (args.plan.form === 'z') {
+      crystal = drawCrystal(args, mon);
+      if (!crystal) continue;
+      item = crystal.name;
+    } else {
+      item = drawItem(args, mon);
+    }
 
     // --- stats
     let attack = calculateStat(mon.baseStats.atk, evs[1], 31, natureMod[1], false);
@@ -452,7 +553,7 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
     while (moveList.length < 4) {
       const moveScoreTarget =
         (target - statScore - abilityScore - itemScore - moveScore) / (4 - moveList.length);
-      const candidates: Array<{ move: string; distance: number; weight: number }> = [];
+      let candidates: Array<{ move: string; distance: number; weight: number }> = [];
       const computedScores = new Map<string, number>();
 
       for (const entry of possibleMoves) {
@@ -501,6 +602,21 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
         if (score > 3 || (moveData.category !== 'Status' && score > 0)) {
           candidates.push({ move: moveName, distance: Math.abs(scoreForWeighting - moveScoreTarget), weight: 0 });
           computedScores.set(moveName, score);
+        }
+      }
+
+      // A Z-Crystal is dead weight unless a move of its type is in the set, so until
+      // one is chosen every pick is restricted to that type.
+      if (crystal) {
+        const powered = moveList.some((chosen) => {
+          const data = dataset.moves[chosen];
+          return data && data.category !== 'Status' && data.type === crystal.type;
+        });
+        if (!powered) {
+          candidates = candidates.filter((entry) => {
+            const data = dataset.moves[entry.move];
+            return data && data.category !== 'Status' && data.type === crystal.type;
+          });
         }
       }
 
@@ -640,12 +756,25 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
       }
     }
 
+    // Ditto/Imposter is forced to Transform and skips the score check, so a crystal
+    // can survive to here unpowered; reject it explicitly.
+    if (
+      crystal &&
+      !moveList.some((chosen) => {
+        const data = dataset.moves[chosen];
+        return data && data.category !== 'Status' && data.type === crystal.type;
+      })
+    ) {
+      continue;
+    }
+
     const itemOk = !(itemScore === 0 && ability !== 'Klutz' && !itemTookEffect);
 
     if (target * 0.9 <= totalScore && totalScore <= target * 1.1 && itemOk && moveSanity) {
       return {
         species,
         baseSpecies: mon.base,
+        tera,
         types: [...mon.types],
         ability,
         item,
@@ -698,9 +827,21 @@ export function generateBox(
   const blocked = new Set<string>();
   const mons: DraftMon[] = [];
   const itemList = buildItemList(dataset, settings);
+  const crystalList = buildCrystalList(dataset);
+  // A plan can only ask for what the pool can supply: a Gen 6 box has no Gmax
+  // formes, so those slots would burn attempts and shrink the box.
+  const available = {
+    mega: Object.values(dataset.species).some((mon) => mon.mega),
+    gmax: Object.values(dataset.species).some((mon) => mon.gmax),
+    z: crystalList.length > 0,
+    tera: true,
+  };
+  const plan = planGimmicks(
+    settings,
+    makeRng(`${settings.seed}|${settings.run}|${boxIndex}|plan`),
+    available,
+  );
   let consecutiveFailures = 0;
-  let megas = 0;
-  let gmaxes = 0;
 
   for (let slot = 0; slot < settings.size; slot += 1) {
     if (consecutiveFailures >= 10) break;
@@ -712,10 +853,12 @@ export function generateBox(
       usedItems,
       blocked,
       itemList,
-      allowMega: megas < settings.megaMax,
-      allowGmax: gmaxes < settings.gmaxMax,
+      crystalList,
+      plan: plan[slot] ?? { tera: false },
     };
-    const mon = generateSlot(args);
+    // If the planned gimmick can't be built for this slot, fall back to a plain
+    // slot rather than leaving a hole in the box.
+    const mon = generateSlot(args) ?? (args.plan.form || args.plan.tera ? generateSlot({ ...args, plan: { tera: false } }) : null);
     if (!mon) {
       consecutiveFailures += 1;
       continue;
@@ -723,15 +866,13 @@ export function generateBox(
     consecutiveFailures = 0;
     mons.push(mon);
     usedSpecies.add(mon.species);
-    const form = dataset.species[mon.species];
-    if (form?.mega) megas += 1;
-    if (form?.gmax) gmaxes += 1;
     if (settings.itemClause) usedItems.add(mon.item);
   }
 
   return {
     label: boxLabel(settings, boxIndex),
     mons,
+    plan,
     rejected: [...blocked].sort(),
   };
 }
@@ -754,6 +895,7 @@ function rollSlot(
   opIndex: number,
   excludeSpecies: ReadonlySet<string>,
   excludeItems: ReadonlySet<string>,
+  plan: SlotPlan = { tera: false },
 ): DraftMon | null {
   const args: SlotArgs = {
     settings,
@@ -763,9 +905,9 @@ function rollSlot(
     usedItems: new Set(excludeItems),
     blocked: new Set(),
     itemList: buildItemList(dataset, settings),
-    // A re-roll replaces one slot, so the rest of the box still holds its gimmicks.
-    allowMega: settings.megaMax > 0,
-    allowGmax: settings.gmaxMax > 0,
+    crystalList: buildCrystalList(dataset),
+    // The re-rolled slot keeps the gimmick it was planned to carry.
+    plan,
   };
   return generateSlot(args);
 }
@@ -786,7 +928,12 @@ function applyRerolls(
       const excludeSpecies = new Set(inheritedSpecies);
       for (const mon of others) excludeSpecies.add(mon.species);
       const excludeItems = new Set(others.map((mon) => mon.item));
-      const replacement = rollSlot(settings, dataset, boxIndex, slot, attempt, excludeSpecies, excludeItems);
+      const planned = box.plan?.[slot] ?? { tera: false };
+      const replacement =
+        rollSlot(settings, dataset, boxIndex, slot, attempt, excludeSpecies, excludeItems, planned) ??
+        // The gimmick couldn't be rebuilt (no matching mon or move left), so fall
+        // back to a plain slot rather than leaving the old mon in place.
+        rollSlot(settings, dataset, boxIndex, slot, attempt + 500, excludeSpecies, excludeItems);
       if (replacement) box.mons[slot] = replacement;
     }
   });

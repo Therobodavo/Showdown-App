@@ -158,6 +158,37 @@ for (const name of stoneNames) {
   items[name] = { gen: entry.gen ?? 6, tags: ['mega'] };
 }
 
+// Z-Crystals: the generic ones name their type (Electrium Z -> Electric). The
+// species-specific crystals (Mewnium, Pikanium and friends) are left out — they
+// only work on one mon and would be dead items everywhere else.
+const zTypes = {
+  Normalium: 'Normal',
+  Firium: 'Fire',
+  Waterium: 'Water',
+  Electrium: 'Electric',
+  Grassium: 'Grass',
+  Icium: 'Ice',
+  Fightinium: 'Fighting',
+  Poisonium: 'Poison',
+  Groundium: 'Ground',
+  Flyinium: 'Flying',
+  Psychium: 'Psychic',
+  Buginium: 'Bug',
+  Rockium: 'Rock',
+  Ghostium: 'Ghost',
+  Dragonium: 'Dragon',
+  Darkinium: 'Dark',
+  Steelium: 'Steel',
+  Fairium: 'Fairy',
+};
+for (const item of Dex.items.all()) {
+  if (item.zMove !== true) continue;
+  const type = zTypes[item.name.replace(/ Z$/, '')];
+  if (!type) continue;
+  if (scores.itemScores[item.name] === undefined) scores.itemScores[item.name] = 2;
+  items[item.name] = { gen: 7, tags: ['z'], zType: type };
+}
+
 writeFileSync(path.join(outDir, 'items.json'), JSON.stringify(items));
 console.log(`wrote src/data/items.json (${Object.keys(items).length} curated items)`);
 writeFileSync(path.join(outDir, 'scoring.json'), JSON.stringify(scores));

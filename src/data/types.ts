@@ -87,6 +87,29 @@ export interface ItemData {
   gen: number;
   /** `mega` / `z` mark gimmick items, which need their matching form or move. */
   tags?: string[];
+  /** For Z-Crystals: the type of damaging move it powers. */
+  zType?: string;
+}
+
+export interface GimmickRange {
+  min: number;
+  max: number;
+}
+
+export interface GimmickSettings {
+  mega: GimmickRange;
+  z: GimmickRange;
+  gmax: GimmickRange;
+  tera: GimmickRange;
+  /** Across all gimmicks in a box. */
+  total: GimmickRange;
+}
+
+/** What one slot of a box is planned to carry. Decided before the slot is built,
+ *  so a minimum is a guarantee rather than a hope. */
+export interface SlotPlan {
+  form?: 'mega' | 'z' | 'gmax';
+  tera: boolean;
 }
 
 export interface Dataset {
@@ -121,10 +144,8 @@ export interface Settings {
   /** Only hand out items that exist in the selected generations. Off by default,
    *  because a rental-box draft is more fun with the good item available. */
   strictItems: boolean;
-  /** Mega Evolutions allowed per box (0 = none). One is the battle limit. */
-  megaMax: number;
-  /** Gigantamax forms allowed per box (0 = none). */
-  gmaxMax: number;
+  /** How many of each gimmick a box may/must carry. `max: 0` turns it off. */
+  gimmicks: GimmickSettings;
   labels: [string, string];
   /** How many times "generate" has been pressed on this seed. Part of the RNG
    *  derivation, so the same seed steps through the same series of boxes. */
@@ -156,6 +177,8 @@ export interface DraftMon {
   /** HP, Atk, Def, SpA, SpD, Spe. */
   evs: number[];
   moves: string[];
+  /** Terastallisation type, when the box allows it. */
+  tera?: string;
   score: number;
   breakdown: ScoreBreakdown;
   attempts: number;
@@ -164,6 +187,8 @@ export interface DraftMon {
 export interface DraftBox {
   label: string;
   mons: DraftMon[];
+  /** Which gimmick each slot was planned to carry, so a re-roll keeps it. */
+  plan?: SlotPlan[];
   /** Species that could not reach the target score and were skipped. */
   rejected: string[];
 }

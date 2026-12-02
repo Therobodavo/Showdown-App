@@ -31,8 +31,13 @@ const base: Settings = {
   itemClause: true,
   uniqueAcrossBoxes: true,
   strictItems: false,
-  megaMax: 1,
-  gmaxMax: 1,
+  gimmicks: {
+    mega: { min: 0, max: 1 },
+    z: { min: 0, max: 1 },
+    gmax: { min: 0, max: 1 },
+    tera: { min: 0, max: 1 },
+    total: { min: 0, max: 6 },
+  },
   labels: ['', ''],
   gens: [6],
   run: 0,
@@ -206,8 +211,11 @@ test('a pool never hands out an item from a newer generation', () => {
   const modern = Object.entries(items).filter(([, meta]) => meta.gen > 6).map(([name]) => name);
   assert.ok(modern.length > 0, 'expected some post-Gen 6 items in items.json');
 
+  // Gimmicks off: a Z-Crystal is gen 7 and would otherwise be planned into a
+  // Gen 6 box, which is a separate rule from the item pool's own gating.
+  const noGimmicks = { mega: { min: 0, max: 0 }, z: { min: 0, max: 0 }, gmax: { min: 0, max: 0 }, tera: { min: 0, max: 0 }, total: { min: 0, max: 0 } };
   for (let run = 0; run < 8; run += 1) {
-    const box = generateBox({ ...base, gens: [6], strictItems: true, run }, withItems, 0);
+    const box = generateBox({ ...base, gens: [6], strictItems: true, gimmicks: noGimmicks, run }, withItems, 0);
     for (const mon of box.mons) {
       assert.equal(modern.includes(mon.item), false, `${mon.item} is newer than Gen 6`);
     }
@@ -222,7 +230,16 @@ test('megas stay within the allowance and keep their stone', () => {
   let seen = 0;
 
   for (let run = 0; run < 20; run += 1) {
-    const box = generateBox({ ...base, gens: [6], megaMax: 1, gmaxMax: 0, run }, withItems, 0);
+    const box = generateBox(
+      {
+        ...base,
+        gens: [6],
+        gimmicks: { ...base.gimmicks, mega: { min: 0, max: 1 }, gmax: { min: 0, max: 0 } },
+        run,
+      },
+      withItems,
+      0,
+    );
     const megas = box.mons.filter((mon) => dataset.species[mon.species]?.mega);
     assert.ok(megas.length <= 1, 'more megas than the allowance');
     seen += megas.length;
@@ -234,6 +251,80 @@ test('megas stay within the allowance and keep their stone', () => {
   }
 
   assert.ok(seen > 0, 'expected at least one mega across 20 boxes');
+});
+
+test('a Z-Crystal always comes with a move of its type', () => {
+  const items = readJson<Record<string, { gen: number; tags?: string[]; zType?: string }>>('items.json');
+  const ds = { ...dataset, items, scores: readJson<Dataset['scores']>('scoring.json') };
+  const settings = {
+    ...base,
+    gimmicks: {
+      mega: { min: 0, max: 0 },
+      z: { min: 1, max: 1 },
+      gmax: { min: 0, max: 0 },
+      tera: { min: 0, max: 0 },
+      total: { min: 0, max: 6 },
+    },
+  };
+
+  let crystals = 0;
+  for (let run = 0; run < 20; run += 1) {
+    const box = generateBox({ ...settings, run }, ds, 0);
+    for (const mon of box.mons) {
+      const meta = items[mon.item];
+      if (!meta?.tags?.includes('z')) continue;
+      crystals += 1;
+      const powered = mon.moves.some((move) => {
+        const data = ds.moves[move];
+        return data && data.category !== 'Status' && data.type === meta.zType;
+      });
+      assert.ok(powered, `${mon.species} holds ${mon.item} with no ${meta.zType} move`);
+    }
+  }
+  assert.ok(crystals > 0, 'expected at least one Z-Crystal across 20 boxes');
+});
+
+test('a Terastal slot gets one of its own types', () => {
+  const settings = {
+    ...base,
+    gimmicks: {
+      mega: { min: 0, max: 0 },
+      z: { min: 0, max: 0 },
+      gmax: { min: 0, max: 0 },
+      tera: { min: 1, max: 1 },
+      total: { min: 0, max: 6 },
+    },
+  };
+  const box = generateBox(settings, dataset, 0);
+  const withTera = box.mons.filter((mon) => mon.tera);
+  assert.equal(withTera.length, 1);
+  assert.ok(withTera[0].types.includes(withTera[0].tera ?? ''), 'Tera type should be a type it has');
+});
+
+test('the total gimmick allowance caps the whole box', () => {
+  const items = readJson<Record<string, { gen: number; tags?: string[] }>>('items.json');
+  const ds = { ...dataset, items, scores: readJson<Dataset['scores']>('scoring.json') };
+  const box = generateBox(
+    {
+      ...base,
+      size: 12,
+      gimmicks: {
+        mega: { min: 0, max: 2 },
+        z: { min: 0, max: 2 },
+        gmax: { min: 0, max: 2 },
+        tera: { min: 0, max: 2 },
+        total: { min: 0, max: 1 },
+      },
+    },
+    ds,
+    0,
+  );
+
+  const gimmicked = box.mons.filter((mon) => {
+    const form = dataset.species[mon.species];
+    return Boolean(form?.mega || form?.gmax || mon.tera || items[mon.item]?.tags?.includes('z'));
+  });
+  assert.ok(gimmicked.length <= 1, `${gimmicked.length} gimmick slots, expected at most 1`);
 });
 
 test('boxes keep the requested size', () => {

@@ -1,12 +1,21 @@
 // Settings <-> URL. The URL is the whole share mechanism: if it isn't encoded
 // here, the other player cannot reproduce the box.
-import type { Settings } from './data/types.ts';
+import type { GimmickRange, Settings } from './data/types.ts';
 import { randomSeed } from './rng.ts';
 
 export const DEFAULT_SIZE = 10;
 export const DEFAULT_TARGET = 55;
 export const MIN_SIZE = 1;
 export const MAX_SIZE = 60;
+
+/** Defaults for `Settings.gimmicks`; the URL only writes what differs. */
+export const GIMMICK_DEFAULTS = {
+  mega: { min: 0, max: 1 },
+  z: { min: 0, max: 1 },
+  gmax: { min: 0, max: 1 },
+  tera: { min: 0, max: 1 },
+  total: { min: 0, max: 6 },
+} as const;
 
 export function defaultSettings(): Settings {
   return {
@@ -23,8 +32,13 @@ export function defaultSettings(): Settings {
     itemClause: true,
     uniqueAcrossBoxes: true,
     strictItems: false,
-    megaMax: 1,
-    gmaxMax: 1,
+    gimmicks: {
+      mega: { min: 0, max: 1 },
+      z: { min: 0, max: 1 },
+      gmax: { min: 0, max: 1 },
+      tera: { min: 0, max: 1 },
+      total: { min: 0, max: 6 },
+    },
     labels: ['', ''],
     run: 0,
     rerolls: [],
@@ -34,6 +48,19 @@ export function defaultSettings(): Settings {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/** Gimmick allowances are `min:max` — `mg=1:2` means at least one Mega, at most
+ *  two. A bare number is read as a maximum, which is what old links meant. */
+function parseRange(raw: string | null, fallback: GimmickRange, size: number): GimmickRange {
+  if (raw === null || raw.trim() === '') return { ...fallback };
+  const [minRaw, maxRaw] = raw.split(':');
+  const min = Number(minRaw);
+  const max = maxRaw === undefined ? min : Number(maxRaw);
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return { ...fallback };
+  const low = clamp(Math.round(min), 0, size);
+  const high = clamp(Math.round(max), 0, size);
+  return { min: Math.min(low, high), max: high };
 }
 
 /** `gs=79` — generations 7 and 9. Missing means every generation. */
@@ -76,11 +103,12 @@ export function parseSettings(hash: string): Settings {
   };
 
   const seed = params.get('s')?.trim();
+  const size = clamp(Math.round(number('n', DEFAULT_SIZE)), MIN_SIZE, MAX_SIZE);
 
   return {
     seed: seed && seed.length > 0 ? seed : randomSeed(),
     boxes: number('b', 1) >= 2 ? 2 : 1,
-    size: clamp(Math.round(number('n', DEFAULT_SIZE)), MIN_SIZE, MAX_SIZE),
+    size,
     doubles: params.get('fmt') !== 's',
     target: clamp(number('t', DEFAULT_TARGET), 40, 70),
     fullyEvolvedOnly: flag('fe', false),
@@ -93,8 +121,13 @@ export function parseSettings(hash: string): Settings {
     itemClause: flag('ic', true),
     uniqueAcrossBoxes: flag('uq', true),
     strictItems: flag('si', false),
-    megaMax: clamp(Math.round(number('mg', 1)), 0, 6),
-    gmaxMax: clamp(Math.round(number('gx', 1)), 0, 6),
+    gimmicks: {
+      mega: parseRange(params.get('mg'), GIMMICK_DEFAULTS.mega, size),
+      z: parseRange(params.get('mz'), GIMMICK_DEFAULTS.z, size),
+      gmax: parseRange(params.get('mx'), GIMMICK_DEFAULTS.gmax, size),
+      tera: parseRange(params.get('mt'), GIMMICK_DEFAULTS.tera, size),
+      total: parseRange(params.get('gt'), GIMMICK_DEFAULTS.total, size),
+    },
     labels: [params.get('p1') ?? '', params.get('p2') ?? ''],
     run: Math.max(0, Math.round(number('g', 0))),
     rerolls: parseRerolls(params.get('r') ?? ''),
@@ -118,8 +151,17 @@ export function serializeSettings(settings: Settings): string {
   if (!settings.itemClause) params.set('ic', '0');
   if (!settings.uniqueAcrossBoxes) params.set('uq', '0');
   if (settings.strictItems) params.set('si', '1');
-  if (settings.megaMax !== 1) params.set('mg', String(settings.megaMax));
-  if (settings.gmaxMax !== 1) params.set('gx', String(settings.gmaxMax));
+  for (const [key, range, fallback] of [
+    ['mg', settings.gimmicks.mega, GIMMICK_DEFAULTS.mega],
+    ['mz', settings.gimmicks.z, GIMMICK_DEFAULTS.z],
+    ['mx', settings.gimmicks.gmax, GIMMICK_DEFAULTS.gmax],
+    ['mt', settings.gimmicks.tera, GIMMICK_DEFAULTS.tera],
+    ['gt', settings.gimmicks.total, GIMMICK_DEFAULTS.total],
+  ] as const) {
+    if (range.min !== fallback.min || range.max !== fallback.max) {
+      params.set(key, `${range.min}:${range.max}`);
+    }
+  }
   if (settings.run > 0) params.set('g', String(settings.run));
   // A partial selection is the only thing worth writing: both "all" and "none"
   // mean every generation.

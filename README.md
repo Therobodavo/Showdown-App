@@ -50,6 +50,8 @@ on screen — so a copied link reproduces exactly what you see.
 | Player names | `p1`, `p2` | empty |
 | Re-rolls per slot, e.g. slot 1 re-rolled 19 times | `r=1:19` | none |
 | Generations the pool draws from (`gs` omitted = all, nothing ticked = all) | `gs=79` | all (1–9) |
+| Items match the selected generations | `si=1` | off |
+| Gimmick allowances, as `min:max` (`mg` Mega, `mz` Z-Moves, `mx` Gmax, `mt` Tera, `gt` total) | `mg=1:1&gt=1:3` | `0:1` each, `0:6` total |
 
 So "two boxes of 10, one each" is `#b=2&n=10`, and "one 30-mon pool to draft from" is
 `#n=30`. Same generator, no code change.

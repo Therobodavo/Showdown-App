@@ -13,6 +13,7 @@ export function exportMon(mon: DraftBox['mons'][number], formatGen = 6): string 
   const lines = [formatGen >= 2 && mon.item ? `${name} @ ${mon.item}` : name];
   if (formatGen >= 3 && mon.ability) lines.push(`Ability: ${mon.ability}`);
   lines.push('Level: 50');
+  if (mon.tera) lines.push(`Tera Type: ${mon.tera}`);
   if (formatGen >= 3) {
     const evs = mon.evs
       .map((ev, index) => (ev > 0 ? `${ev} ${STAT_NAMES[index]}` : null))

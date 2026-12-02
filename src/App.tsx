@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AVAILABLE_GENERATIONS, loadDataset } from './data/load.ts';
-import type { Dataset, DraftBox, DraftMon, Settings } from './data/types.ts';
+import type { Dataset, DraftBox, DraftMon, GimmickRange, Settings } from './data/types.ts';
 import { MAX_SIZE, MIN_SIZE, parseSettings, serializeSettings, shareUrl } from './config.ts';
 import { generate } from './scoring/engine.ts';
 import { challengeCommand, exportPaste, formatGeneration } from './scoring/format.ts';
@@ -110,11 +110,53 @@ function GenerationPicker({ gens, onChange }: { gens: number[]; onChange: (gens:
   );
 }
 
+function GimmickRow({ label, hint, range, advanced, onChange }: {
+  label: string;
+  hint: string;
+  range: GimmickRange;
+  advanced: boolean;
+  onChange: (range: GimmickRange) => void;
+}) {
+  const enabled = range.max > 0;
+  return (
+    <div className="gimmick-row">
+      <Toggle
+        label={label}
+        hint={hint}
+        checked={enabled}
+        onChange={(on) =>
+          onChange(on ? { min: Math.min(range.min, 1), max: Math.max(range.max, 1) } : { min: 0, max: 0 })
+        }
+      />
+      {advanced ? (
+        <span className="range-inputs">
+          <NumberField
+            value={range.min}
+            min={0}
+            max={range.max}
+            onChange={(min) => onChange({ ...range, min })}
+          />
+          <span className="range-sep">to</span>
+          <NumberField
+            value={range.max}
+            min={0}
+            max={12}
+            onChange={(max) => onChange({ max, min: Math.min(range.min, max) })}
+          />
+        </span>
+      ) : (
+        enabled && <span className="range-hint">{range.min > 0 ? `${range.min}–${range.max}` : `up to ${range.max}`}</span>
+      )}
+    </div>
+  );
+}
+
 function FiltersMenu({ settings, update }: {
   settings: Settings;
   update: (patch: Partial<Settings>) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
   // How far the filters have moved from their defaults, so the closed button says
   // something useful instead of always looking the same.
   const defaults: Array<[boolean, boolean]> = [
@@ -189,39 +231,53 @@ function FiltersMenu({ settings, update }: {
                 onChange={(mythical) => update({ mythical })}
               />
 
-              <p className="filter-section">Gimmicks</p>
-              <div className="gimmick-row">
-                <Toggle
-                  label="Mega Evolution"
-                  hint="Draft Megas with their stone. Only one can Mega Evolve per battle, so one per box is the default."
-                  checked={settings.megaMax > 0}
-                  onChange={(on) => update({ megaMax: on ? 1 : 0 })}
+              <p className="filter-section">
+                Gimmicks
+                <button
+                  type="button"
+                  className="advanced-toggle"
+                  onClick={() => setAdvanced((was) => !was)}
+                >
+                  {advanced ? 'simple' : 'advanced'}
+                </button>
+              </p>
+              <GimmickRow
+                label="Mega Evolution"
+                hint="Drafted as the base species holding its Mega stone. Only one can Mega Evolve per battle."
+                range={settings.gimmicks.mega}
+                advanced={advanced}
+                onChange={(mega) => update({ gimmicks: { ...settings.gimmicks, mega } })}
+              />
+              <GimmickRow
+                label="Z-Moves"
+                hint="A Z-Crystal, always paired with a damaging move of its type."
+                range={settings.gimmicks.z}
+                advanced={advanced}
+                onChange={(z) => update({ gimmicks: { ...settings.gimmicks, z } })}
+              />
+              <GimmickRow
+                label="Gigantamax"
+                hint="Allow Gmax formes as picks. Every mon can Dynamax, so this is only the roster."
+                range={settings.gimmicks.gmax}
+                advanced={advanced}
+                onChange={(gmax) => update({ gimmicks: { ...settings.gimmicks, gmax } })}
+              />
+              <GimmickRow
+                label="Terastal"
+                hint="Give a slot a Tera type, printed on the set and in the paste."
+                range={settings.gimmicks.tera}
+                advanced={advanced}
+                onChange={(tera) => update({ gimmicks: { ...settings.gimmicks, tera } })}
+              />
+              {advanced && (
+                <GimmickRow
+                  label="Total gimmicks"
+                  hint="How many gimmick-carrying slots a box has, across all four kinds."
+                  range={settings.gimmicks.total}
+                  advanced
+                  onChange={(total) => update({ gimmicks: { ...settings.gimmicks, total } })}
                 />
-                {settings.megaMax > 0 && (
-                  <NumberField
-                    value={settings.megaMax}
-                    min={1}
-                    max={6}
-                    onChange={(megaMax) => update({ megaMax })}
-                  />
-                )}
-              </div>
-              <div className="gimmick-row">
-                <Toggle
-                  label="Gigantamax"
-                  hint="Allow Gmax forms as picks. Every mon can Dynamax, so this only controls the 34 Gmax formes."
-                  checked={settings.gmaxMax > 0}
-                  onChange={(on) => update({ gmaxMax: on ? 1 : 0 })}
-                />
-                {settings.gmaxMax > 0 && (
-                  <NumberField
-                    value={settings.gmaxMax}
-                    min={1}
-                    max={6}
-                    onChange={(gmaxMax) => update({ gmaxMax })}
-                  />
-                )}
-              </div>
+              )}
             </div>
           </>
         )}
@@ -266,6 +322,7 @@ function MonCard({ mon, slot, onReroll }: { mon: DraftMon; slot: number; onRerol
             {mon.types.map((type) => (
               <span key={type} className="badge" style={{ background: TYPE_COLORS[type] ?? '#666' }}>{type}</span>
             ))}
+            {mon.tera && <span className="badge tera">Tera {mon.tera}</span>}
             <span className="item">@ {mon.item}</span>
           </div>
         </div>
