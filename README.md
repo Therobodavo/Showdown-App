@@ -13,6 +13,11 @@ Open **https://therobodavo.github.io/Showdown-App/** — there is nothing to ins
 2. Set how many Pokémon, format, target score.
 3. Copy the link (or just the address bar) and send it. Whoever opens it sees the same
    box, the same settings, the same re-rolls.
+
+Contents start **hidden** — so you can generate a box for the other player without
+spoiling it — and you click a card to peek. That's a local preference (remembered in your
+browser), not part of the link: whoever opens the URL sees their own box normally.
+Use **show contents** / **hide contents** in the top bar to switch.
 4. Use the **Copy team** button on each box for the Showdown paste, and **Copy challenge**
    for the `/challenge` command.
 

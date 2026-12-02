@@ -14,6 +14,17 @@ const TYPE_COLORS: Record<string, string> = {
   Steel: '#60a1b8', Fairy: '#ef70ef',
 };
 
+const SPOILER_KEY = 'draftbox.spoilerFree';
+
+/** Hidden by default: generating a box for someone else shouldn't spoil it. */
+function readSpoilerFree(): boolean {
+  try {
+    return window.localStorage.getItem(SPOILER_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
 function spriteUrl(species: string): string {
   const id = species.toLowerCase().replace(/[^a-z0-9]/g, '');
   return `https://play.pokemonshowdown.com/sprites/dex/${id}.png`;
@@ -108,9 +119,18 @@ function NumberField({ value, min, max, onChange }: {
   );
 }
 
-function MonCard({ mon, slot, onReroll }: { mon: DraftMon; slot: number; onReroll: (slot: number) => void }) {
+function MonCard({ mon, slot, onReroll, hidden }: {
+  mon: DraftMon;
+  slot: number;
+  onReroll: (slot: number) => void;
+  hidden: boolean;
+}) {
+  const [peeked, setPeeked] = useState(false);
+  useEffect(() => setPeeked(false), [hidden, mon.species]);
+  const masked = hidden && !peeked;
+
   return (
-    <article className="card">
+    <article className={masked ? 'card masked' : 'card'}>
       <header>
         <img src={spriteUrl(mon.species)} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }} />
         <div className="who">
@@ -152,15 +172,22 @@ function MonCard({ mon, slot, onReroll }: { mon: DraftMon; slot: number; onRerol
           re-roll
         </button>
       </footer>
+
+      {masked && (
+        <button type="button" className="peek" onClick={() => setPeeked(true)}>
+          hidden — click to peek
+        </button>
+      )}
     </article>
   );
 }
 
-function BoxPanel({ box, settings, onCopied, onReroll }: {
+function BoxPanel({ box, settings, onCopied, onReroll, hidden }: {
   box: DraftBox;
   settings: Settings;
   onCopied: (msg: string) => void;
   onReroll: (slot: number) => void;
+  hidden: boolean;
 }) {
   return (
     <section className="box">
@@ -174,11 +201,17 @@ function BoxPanel({ box, settings, onCopied, onReroll }: {
 
       <div className="grid">
         {box.mons.map((mon, index) => (
-          <MonCard key={`${mon.species}-${index}`} mon={mon} slot={index} onReroll={onReroll} />
+          <MonCard
+            key={`${mon.species}-${index}`}
+            mon={mon}
+            slot={index}
+            onReroll={onReroll}
+            hidden={hidden}
+          />
         ))}
       </div>
 
-      {box.rejected.length > 0 && (
+      {!hidden && box.rejected.length > 0 && (
         <details className="rejected">
           <summary>{box.rejected.length} species couldn&apos;t reach the target and were skipped</summary>
           <p>{box.rejected.join(', ')}</p>
@@ -197,6 +230,15 @@ export default function App() {
   const { dataset, error } = useDataset();
   const [settings, setSettings] = useState<Settings>(() => parseSettings(window.location.hash));
   const [toast, setToast] = useState<string | null>(null);
+  const [spoilerFree, setSpoilerFree] = useState(readSpoilerFree);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SPOILER_KEY, spoilerFree ? '1' : '0');
+    } catch {
+      // Private browsing: the preference just won't persist.
+    }
+  }, [spoilerFree]);
 
   const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
 
@@ -243,6 +285,9 @@ export default function App() {
             />
           </label>
           <button type="button" className="ghost" onClick={() => update({ seed: randomSeed() })}>new seed</button>
+          <button type="button" className="ghost" onClick={() => setSpoilerFree(!spoilerFree)}>
+            {spoilerFree ? 'show contents' : 'hide contents'}
+          </button>
           <CopyButton text={shareUrl(settings)} label="link" onCopied={setToast} />
         </div>
       </header>
@@ -328,8 +373,22 @@ export default function App() {
       {error && <p className="error">Could not load the dataset: {error}</p>}
       {!dataset && !error && <p className="loading">Loading Gen 6 data…</p>}
 
+      {spoilerFree && boxes.length > 0 && (
+        <p className="hint">
+          Contents are hidden so you can generate a box without seeing it. Click a card to peek — the person who
+          opens the link sees everything, since this is a local preference.
+        </p>
+      )}
+
       {boxes.map((box) => (
-        <BoxPanel key={box.label} box={box} settings={settings} onCopied={setToast} onReroll={reroll} />
+        <BoxPanel
+          key={box.label}
+          box={box}
+          settings={settings}
+          onCopied={setToast}
+          onReroll={reroll}
+          hidden={spoilerFree}
+        />
       ))}
 
       <footer className="note">

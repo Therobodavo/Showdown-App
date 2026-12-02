@@ -128,6 +128,7 @@ input[type="range"] { width: 160px; accent-color: var(--accent); }
 }
 
 .card {
+  position: relative;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -135,6 +136,33 @@ input[type="range"] { width: 160px; accent-color: var(--accent); }
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* Spoiler-free: content stays mounted but unreadable until peeked at. */
+.card.masked > *:not(.peek) {
+  filter: blur(6px);
+  pointer-events: none;
+  user-select: none;
+}
+
+.card .peek {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border-radius: 12px;
+  border: 1px dashed var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.card .peek:hover { border-color: var(--accent); color: var(--accent); }
+
+.hint {
+  margin: 16px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  max-width: 70ch;
 }
 
 .card > header { display: flex; gap: 10px; align-items: flex-start; }
