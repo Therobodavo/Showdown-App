@@ -59,7 +59,7 @@ only thing that does is the payload the share button writes.
 | Player names | `p1`, `p2` | empty |
 | Generations the pool draws from (`gs` omitted = all, nothing ticked = all) | `gs=79` | all (1–9) |
 | Items match the selected generations | `si=1` | off |
-| Legendary classes, as `min:max` (`rl` restricted, `sl` sub-legendary, `ub` Ultra Beast, `my` mythical) | `rl=1:2&my=0:0` | `0:1` each |
+| Legendary classes, as `min:max` (`rl` restricted, `sl` sub-legendary, `ub` Ultra Beast, `my` mythical) | `rl=1:2&my=0:0` | `0:0` each — all off |
 | Gimmick allowances, as `min:max` (`mg` Mega, `mz` Z-Moves, `mx` Gmax, `mt` Tera, `gt` total) | `mg=1:1&gt=1:3` | `0:0` each — all off |
 
 So "two boxes of 10, one each" is `#bx=2&n=10`, and "one 30-mon pool to draft from" is

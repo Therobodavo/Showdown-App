@@ -8,12 +8,15 @@ export const DEFAULT_TARGET = 55;
 export const MIN_SIZE = 1;
 export const MAX_SIZE = 60;
 
-/** How many of each legendary class a box carries by default: at most one. */
+/** How many of each legendary class a box carries by default: none. Owen's own
+ *  challenge line allows `+ Mythical, + Restricted Legendary`, so allowing one of
+ *  each was the old default, but a box nobody configured shouldn't hand out box
+ *  legends either. */
 export const LEGENDARY_DEFAULTS = {
-  restricted: { min: 0, max: 1 },
-  subLegendary: { min: 0, max: 1 },
-  ultraBeast: { min: 0, max: 1 },
-  mythical: { min: 0, max: 1 },
+  restricted: { min: 0, max: 0 },
+  subLegendary: { min: 0, max: 0 },
+  ultraBeast: { min: 0, max: 0 },
+  mythical: { min: 0, max: 0 },
 } as const;
 
 /** The old `lg=0` switch turned off every legendary class at once. */
