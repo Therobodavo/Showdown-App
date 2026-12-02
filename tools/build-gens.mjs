@@ -75,7 +75,15 @@ for (const name of Object.keys(gen6.species)) {
   }
 
   // Owen's dump predates the tags, so they are added from the same source here.
-  const flags = legendaryFlags(mon);
+  const requiredItem = mon.requiredItem ?? mon.requiredItems?.[0];
+  const flags = {
+    ...legendaryFlags(mon),
+    // Uniqueness counts families, and an item-form pastes as its base species with
+    // the item that gives it its type.
+    family: mon.baseSpecies !== mon.name ? mon.baseSpecies : undefined,
+    item: requiredItem || undefined,
+    base: requiredItem ? mon.baseSpecies : undefined,
+  };
   const entry = gen6.species[name];
   if (Object.entries(flags).some(([key, value]) => entry[key] !== value)) {
     gen6.species[name] = { ...entry, ...flags };
@@ -299,6 +307,12 @@ for (const num of GENERATIONS) {
       base: isMega || isGmax ? (mon.battleOnly ?? mon.changesFrom ?? mon.baseSpecies) : undefined,
       stone: stone || undefined,
       item: requiredItem || undefined,
+      // The family is what uniqueness counts: Silvally and Silvally-Bug are the same
+      // Pokémon, so a box may never hold both.
+      family: mon.baseSpecies !== mon.name ? mon.baseSpecies : undefined,
+      // An item-form pastes as its base species holding the item, the way a Mega
+      // pastes as its base species holding the stone.
+      base: requiredItem ? mon.baseSpecies : undefined,
     };
 
     pending += 1;

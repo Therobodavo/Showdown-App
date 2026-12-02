@@ -25,6 +25,8 @@ export interface SpeciesData {
   stone?: string;
   /** The held item this form requires (a plate, memory or mask). */
   item?: string;
+  /** Base species; every forme shares it, so uniqueness counts by family. */
+  family?: string;
 }
 
 export interface MoveData {

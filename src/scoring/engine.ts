@@ -268,7 +268,8 @@ function pickSpecies(args: SlotArgs): SpeciesPick | null {
   }
 
   const available = pool.reduce(
-    (count, entry) => (usedSpecies.has(entry.species) || blocked.has(entry.species) ? count : count + 1),
+    (count, entry) =>
+      usedSpecies.has(familyOf(dataset, entry.species)) || blocked.has(entry.species) ? count : count + 1,
     0,
   );
   if (available === 0) return null;
@@ -280,7 +281,9 @@ function pickSpecies(args: SlotArgs): SpeciesPick | null {
   const start = rng.int(pool.length) - 1;
   for (let step = 0; step < pool.length; step += 1) {
     const pick = pool[(start + step) % pool.length];
-    if (usedSpecies.has(pick.species) || blocked.has(pick.species)) continue;
+    // Two formes of one species are the same pick for a draft box: a box holding
+    // Silvally must not also hold Silvally-Bug.
+    if (usedSpecies.has(familyOf(dataset, pick.species)) || blocked.has(pick.species)) continue;
     return pick;
   }
   return null;
@@ -928,7 +931,7 @@ export function generateBox(
     }
     consecutiveFailures = 0;
     mons.push(mon);
-    usedSpecies.add(mon.species);
+    usedSpecies.add(familyOf(dataset, mon.species));
     if (settings.itemClause) usedItems.add(mon.item);
   }
 
@@ -938,6 +941,11 @@ export function generateBox(
     plan,
     rejected: [...blocked].sort(),
   };
+}
+
+/** The identity uniqueness uses: every forme of a species shares its family. */
+function familyOf(dataset: Dataset, species: string): string {
+  return dataset.species[species]?.family ?? species;
 }
 
 export function boxLabel(settings: Settings, boxIndex: number): string {
@@ -989,7 +997,7 @@ function applyRerolls(
     for (let attempt = 1; attempt <= count; attempt += 1) {
       const others = box.mons.filter((_, index) => index !== slot);
       const excludeSpecies = new Set(inheritedSpecies);
-      for (const mon of others) excludeSpecies.add(mon.species);
+      for (const mon of others) excludeSpecies.add(familyOf(dataset, mon.species));
       const excludeItems = new Set(others.map((mon) => mon.item));
       const planned = box.plan?.[slot] ?? { tera: false };
       const replacement =
@@ -1008,7 +1016,9 @@ export function generate(settings: Settings, dataset: Dataset): DraftBox[] {
   for (let i = 0; i < settings.boxes; i += 1) {
     const excludedSpecies = new Set<string>();
     if (settings.uniqueAcrossBoxes) {
-      for (const box of boxes) for (const mon of box.mons) excludedSpecies.add(mon.species);
+      for (const box of boxes) {
+        for (const mon of box.mons) excludedSpecies.add(familyOf(dataset, mon.species));
+      }
     }
     const box = generateBox(settings, dataset, i, excludedSpecies);
     applyRerolls(box, settings, dataset, i, excludedSpecies);

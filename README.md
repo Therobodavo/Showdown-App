@@ -50,6 +50,7 @@ on screen — so a copied link reproduces exactly what you see.
 | Player names | `p1`, `p2` | empty |
 | Re-rolls per slot, e.g. slot 1 re-rolled 19 times | `r=1:19` | none |
 | Generations the pool draws from (`gs` omitted = all, nothing ticked = all) | `gs=79` | all (1–9) |
+| Box series seed (`s`) and how many times it has been generated (`g`) | `s=demo&g=0` | random seed, `0` |
 | Items match the selected generations | `si=1` | off |
 | Legendary classes, as `min:max` (`rl` restricted, `sl` sub-legendary, `ub` Ultra Beast, `my` mythical) | `rl=1:2&my=0:0` | `0:1` each |
 | Gimmick allowances, as `min:max` (`mg` Mega, `mz` Z-Moves, `mx` Gmax, `mt` Tera, `gt` total) | `mg=1:1&gt=1:3` | `0:1` each, `0:6` total |

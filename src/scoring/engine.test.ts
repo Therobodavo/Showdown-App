@@ -190,6 +190,18 @@ test('two boxes do not share species when uniqueness is on', () => {
   assert.equal(new Set(species).size, species.length);
 });
 
+test('two formes of one species are one pick', () => {
+  const [a, b] = generate({ ...base, size: 12, boxes: 2, gens: [7, 9], uniqueAcrossBoxes: true }, dataset);
+  const seen = new Map<string, string>();
+  for (const mon of [...a.mons, ...b.mons]) {
+    const family = dataset.species[mon.species]?.family ?? mon.species;
+    assert.equal(seen.has(family), false, `${mon.species} repeats ${seen.get(family)}`);
+    seen.set(family, mon.species);
+  }
+  // The pool really does carry forme families, so the assertion above has teeth.
+  assert.ok(Object.values(dataset.species).some((mon) => mon.family));
+});
+
 test('item-forms always hold the item their type depends on', () => {
   const none = { min: 0, max: 0 };
   const [box] = generate(

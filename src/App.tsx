@@ -292,6 +292,17 @@ function FiltersMenu({ settings, update }: {
                 onChange={(tera) => update({ gimmicks: { ...settings.gimmicks, tera } })}
               />
               {advanced && (
+                <label className="seed">
+                  seed
+                  <input
+                    value={settings.seed}
+                    /* A new seed starts its own series, so the run counter resets. */
+                    onChange={(event) => update({ seed: event.target.value, run: 0, rerolls: [] })}
+                    spellCheck={false}
+                  />
+                </label>
+              )}
+              {advanced && (
                 <GimmickRow
                   label="Total gimmicks"
                   hint="How many gimmick-carrying slots a box has, across all four kinds."
@@ -485,15 +496,6 @@ export default function App() {
           <p className="sub">Gen 6 · scored movesets · the whole setup lives in the URL</p>
         </div>
         <div className="actions">
-          <label className="seed">
-            seed
-            <input
-              value={settings.seed}
-              /* A new seed starts its own series, so the run counter resets. */
-              onChange={(event) => update({ seed: event.target.value, run: 0, rerolls: [] })}
-              spellCheck={false}
-            />
-          </label>
           <button
             type="button"
             className="primary"
@@ -514,7 +516,13 @@ export default function App() {
           >
             randomize seed
           </button>
-          <CopyButton text={shareUrl(settings)} label="link" onCopied={setToast} />
+          {/* Shares the box on screen, not the settings being edited: copying after
+              tweaking a filter must not hand over a link to a different box. */}
+          <CopyButton
+            text={shareUrl(generated?.settings ?? settings)}
+            label={generated ? 'share this box' : 'share link'}
+            onCopied={setToast}
+          />
         </div>
       </header>
 
