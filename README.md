@@ -49,7 +49,7 @@ on screen — so a copied link reproduces exactly what you see.
 | Unique species across boxes | `uq=0` disables | on |
 | Player names | `p1`, `p2` | empty |
 | Re-rolls per slot, e.g. slot 1 re-rolled 19 times | `r=1:19` | none |
-| Generations the pool draws from (`gs` omitted = all, nothing ticked = all) | `gs=79` | all (6–9) |
+| Generations the pool draws from (`gs` omitted = all, nothing ticked = all) | `gs=79` | all (1–9) |
 
 So "two boxes of 10, one each" is `#b=2&n=10`, and "one 30-mon pool to draft from" is
 `#n=30`. Same generator, no code change.
@@ -98,7 +98,7 @@ asset so a visit only downloads the ones selected:
 | File | Source | Size |
 | --- | --- | --- |
 | `src/data/gen6.json` | Owen's Lua dumps, one-off extraction (species ≤ 721, moves ≤ 621) | 850 KB / 107 KB gz |
-| `src/data/gen7.json`–`gen9.json` | `tools/build-gens.mjs` from `@pkmn/data` | 0.9–1.1 MB / ~100–124 KB gz |
+| `src/data/gen1-5.json`, `gen7-9.json` | `tools/build-gens.mjs` from `@pkmn/data` | 0.1–1.1 MB / 11–122 KB gz each |
 | `src/data/scoring.json` | ability/move/item scores taken from the Gen 6 extraction | 25 KB |
 
 `typechart-fixture.json` is from the same Gen 6 extraction; `npm test` uses it to assert

@@ -14,7 +14,8 @@ const outDir = path.join(root, 'src', 'data');
 mkdirSync(outDir, { recursive: true });
 
 const gens = new Generations(Dex);
-const GENERATIONS = [7, 8, 9];
+// Gen 6 keeps its original extraction (src/data/gen6.json); the rest are built here.
+const GENERATIONS = [1, 2, 3, 4, 5, 7, 8, 9];
 
 // Scoring tables come from the Gen 6 dataset once, then are shared by every gen.
 const gen6Path = path.join(outDir, 'gen6.json');

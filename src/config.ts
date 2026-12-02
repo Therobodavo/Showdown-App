@@ -21,7 +21,7 @@ export function defaultSettings(): Settings {
     labels: ['', ''],
     run: 0,
     rerolls: [],
-    gens: [6, 7, 8, 9],
+    gens: [...ALL_GENS],
   };
 }
 
@@ -30,11 +30,11 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /** `gs=79` — generations 7 and 9. Missing means every generation. */
-const ALL_GENS = [6, 7, 8, 9];
+const ALL_GENS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 function parseGens(raw: string): number[] {
   const gens = [...new Set(raw.split('').map(Number))]
-    .filter((gen) => Number.isInteger(gen) && gen >= 6 && gen <= 9)
+    .filter((gen) => Number.isInteger(gen) && gen >= 1 && gen <= 9)
     .sort((a, b) => a - b);
   return gens.length > 0 ? gens : [...ALL_GENS];
 }

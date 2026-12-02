@@ -4,15 +4,30 @@
 // Gen 6 downloads only Gen 6. Gen 6 wins for anything it already contains: a
 // Kanto mon keeps its Gen 6 learnset rather than picking up Gen 9 moves.
 import type { Dataset, MoveData, Scores, SpeciesData } from './types.ts';
+import gen1Url from './gen1.json?url';
+import gen2Url from './gen2.json?url';
+import gen3Url from './gen3.json?url';
+import gen4Url from './gen4.json?url';
+import gen5Url from './gen5.json?url';
 import gen6Url from './gen6.json?url';
 import gen7Url from './gen7.json?url';
 import gen8Url from './gen8.json?url';
 import gen9Url from './gen9.json?url';
 import scoringUrl from './scoring.json?url';
 
-export const AVAILABLE_GENERATIONS = [6, 7, 8, 9] as const;
+export const AVAILABLE_GENERATIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
-const GEN_URLS: Record<number, string> = { 6: gen6Url, 7: gen7Url, 8: gen8Url, 9: gen9Url };
+const GEN_URLS: Record<number, string> = {
+  1: gen1Url,
+  2: gen2Url,
+  3: gen3Url,
+  4: gen4Url,
+  5: gen5Url,
+  6: gen6Url,
+  7: gen7Url,
+  8: gen8Url,
+  9: gen9Url,
+};
 
 interface GenData {
   species: Record<string, SpeciesData>;

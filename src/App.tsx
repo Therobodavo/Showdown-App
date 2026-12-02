@@ -3,7 +3,7 @@ import { AVAILABLE_GENERATIONS, loadDataset } from './data/load.ts';
 import type { Dataset, DraftBox, DraftMon, Settings } from './data/types.ts';
 import { MAX_SIZE, MIN_SIZE, parseSettings, serializeSettings, shareUrl } from './config.ts';
 import { generate } from './scoring/engine.ts';
-import { challengeCommand, exportPaste } from './scoring/format.ts';
+import { challengeCommand, exportPaste, formatGeneration } from './scoring/format.ts';
 import { randomSeed } from './rng.ts';
 
 const TYPE_COLORS: Record<string, string> = {
@@ -202,7 +202,7 @@ function BoxPanel({ box, settings, onCopied, onReroll }: {
           {visible ? 'Hide' : 'Show'}
         </button>
         <div className="actions">
-          <CopyButton text={exportPaste(box)} label="team" onCopied={onCopied} />
+          <CopyButton text={exportPaste(box, formatGeneration(settings))} label="team" onCopied={onCopied} />
         </div>
       </header>
 
