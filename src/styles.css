@@ -151,6 +151,21 @@ button.reroll { font-size: 12px; padding: 3px 8px; color: var(--muted); }
 .dropdown-item:hover { background: var(--panel-2); }
 .dropdown-hint { margin: 6px 6px 2px; font-size: 10px; color: var(--muted); }
 
+/* Filters popup: the checkboxes that would have crowded the settings bar. */
+/* Anchored right: the Filters group sits at the end of the bar, so a left-aligned
+   panel would hang off the edge of the window. */
+.dropdown-menu.filters { right: 0; left: auto; min-width: 258px; padding: 10px 12px 12px; }
+.filter-section {
+  margin: 10px 0 6px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #6b778c;
+}
+.filter-section:first-child { margin-top: 2px; }
+.dropdown-menu.filters .toggle { display: flex; padding: 4px 2px; border-radius: 6px; }
+.dropdown-menu.filters .toggle:hover { background: var(--panel-2); }
+
 .toggles { flex-direction: row; gap: 16px; flex-wrap: wrap; }
 
 .toggle { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; cursor: pointer; }

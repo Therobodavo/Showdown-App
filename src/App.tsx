@@ -110,6 +110,86 @@ function GenerationPicker({ gens, onChange }: { gens: number[]; onChange: (gens:
   );
 }
 
+function FiltersMenu({ settings, update }: {
+  settings: Settings;
+  update: (patch: Partial<Settings>) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  // How far the filters have moved from their defaults, so the closed button says
+  // something useful instead of always looking the same.
+  const defaults: Array<[boolean, boolean]> = [
+    [settings.itemClause, true],
+    [settings.uniqueAcrossBoxes, true],
+    [settings.fullyEvolvedOnly, false],
+    [settings.restricted, true],
+    [settings.subLegendary, true],
+    [settings.ultraBeast, true],
+    [settings.mythical, true],
+  ];
+  const changed = defaults.filter(([value, initial]) => value !== initial).length;
+
+  return (
+    <div className="group">
+      <span className="group-label">Filters</span>
+      <div className="dropdown">
+        <button type="button" className="dropdown-button" onClick={() => setOpen((was) => !was)}>
+          {changed === 0 ? 'Defaults' : `${changed} changed`} <span className="caret">▾</span>
+        </button>
+        {open && (
+          <>
+            <div className="dropdown-backdrop" onClick={() => setOpen(false)} />
+            <div className="dropdown-menu filters">
+              <p className="filter-section">Box rules</p>
+              <Toggle
+                label="Unique items"
+                hint="Never give two mons in a box the same item (lets the ruleset keep Item Clause)"
+                checked={settings.itemClause}
+                onChange={(itemClause) => update({ itemClause })}
+              />
+              <Toggle
+                label="Unique species across boxes"
+                checked={settings.uniqueAcrossBoxes}
+                onChange={(uniqueAcrossBoxes) => update({ uniqueAcrossBoxes })}
+              />
+              <Toggle
+                label="Fully evolved only"
+                checked={settings.fullyEvolvedOnly}
+                onChange={(fullyEvolvedOnly) => update({ fullyEvolvedOnly })}
+              />
+
+              <p className="filter-section">Legendary classes</p>
+              <Toggle
+                label="Restricted legends"
+                hint="Box legends: Mewtwo, Rayquaza, Zacian, Koraidon"
+                checked={settings.restricted}
+                onChange={(restricted) => update({ restricted })}
+              />
+              <Toggle
+                label="Sub-legendaries"
+                hint="Lesser legends: the birds, the lake trio, Heatran, Landorus"
+                checked={settings.subLegendary}
+                onChange={(subLegendary) => update({ subLegendary })}
+              />
+              <Toggle
+                label="Ultra Beasts"
+                hint="Nihilego, Buzzwole, Xurkitree and the rest"
+                checked={settings.ultraBeast}
+                onChange={(ultraBeast) => update({ ultraBeast })}
+              />
+              <Toggle
+                label="Mythicals"
+                hint="Event-only mons: Mew, Jirachi, Arceus, Zarude"
+                checked={settings.mythical}
+                onChange={(mythical) => update({ mythical })}
+              />
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function NumberField({ value, min, max, onChange }: {
   value: number;
   min: number;
@@ -362,48 +442,7 @@ export default function App() {
           />
         </div>
 
-        <div className="group toggles">
-          <Toggle
-            label="Unique items"
-            hint="Never give two mons in a box the same item (lets the ruleset keep Item Clause)"
-            checked={settings.itemClause}
-            onChange={(itemClause) => update({ itemClause })}
-          />
-          <Toggle
-            label="Unique species across boxes"
-            checked={settings.uniqueAcrossBoxes}
-            onChange={(uniqueAcrossBoxes) => update({ uniqueAcrossBoxes })}
-          />
-          <Toggle
-            label="Fully evolved only"
-            checked={settings.fullyEvolvedOnly}
-            onChange={(fullyEvolvedOnly) => update({ fullyEvolvedOnly })}
-          />
-          <Toggle
-            label="Restricted legends"
-            hint="Box legends: Mewtwo, Rayquaza, Zacian, Koraidon"
-            checked={settings.restricted}
-            onChange={(restricted) => update({ restricted })}
-          />
-          <Toggle
-            label="Sub-legendaries"
-            hint="Lesser legends: the birds, the lake trio, Heatran, Landorus"
-            checked={settings.subLegendary}
-            onChange={(subLegendary) => update({ subLegendary })}
-          />
-          <Toggle
-            label="Ultra Beasts"
-            hint="Nihilego, Buzzwole, Xurkitree and the rest"
-            checked={settings.ultraBeast}
-            onChange={(ultraBeast) => update({ ultraBeast })}
-          />
-          <Toggle
-            label="Mythicals"
-            hint="Event-only mons: Mew, Jirachi, Arceus, Zarude"
-            checked={settings.mythical}
-            onChange={(mythical) => update({ mythical })}
-          />
-        </div>
+        <FiltersMenu settings={settings} update={update} />
 
         {settings.boxes === 2 && (
           <div className="group labels">
