@@ -116,10 +116,15 @@ test('a share payload stays short enough to paste in a chat message', () => {
   // Discord truncates at 2000, so a single 30-mon box has to fit in that.
   const boxes = generate({ ...base, boxes: 1, size: 30 }, full);
   const payload = encodeBoxes(boxes, full);
-  assert.ok(payload.length < 1900, `payload is ${payload.length} chars`);
+  assert.ok(payload.length < 800, `payload is ${payload.length} chars`);
 
   const pair = generate({ ...base, boxes: 2, size: 10 }, full);
-  assert.ok(encodeBoxes(pair, full).length < 1200, 'two boxes of ten should stay small');
+  assert.ok(encodeBoxes(pair, full).length < 600, 'two boxes of ten should stay small');
+
+  // The ceiling that matters: Discord truncates at 2000, and two boxes of 30
+  // is the largest draft the app offers.
+  const biggest = generate({ ...base, boxes: 2, size: 30 }, full);
+  assert.ok(encodeBoxes(biggest, full).length < 1600, 'two boxes of thirty must fit in a message');
 });
 
 test('splitting scores out of the link loses nothing', () => {
@@ -128,20 +133,31 @@ test('splitting scores out of the link loses nothing', () => {
     items: readJson<Record<string, { gen: number; tags?: string[] }>>('items.json'),
     scores: readJson<Dataset['scores']>('scoring.json'),
   };
-  const settings: Settings = { ...base, boxes: 2, size: 8 };
-  const boxes = generate(settings, full, 'score-round-trip');
-  const restored = decodeBoxes(encodeBoxes(boxes, full), full, settings);
-  assert.ok(restored);
-  const numbers = (value: typeof boxes) =>
-    value.map((box) =>
-      box.mons.map((mon) => [
-        mon.score.toFixed(1),
-        [mon.breakdown.speed, mon.breakdown.bulk, mon.breakdown.ability, mon.breakdown.item, mon.breakdown.moves]
-          .map((part) => part.toFixed(1))
-          .join('/'),
-      ]),
-    );
-  assert.deepEqual(numbers(restored as typeof boxes), numbers(boxes));
+  const settings: Settings = { ...base, boxes: 2, size: 16 };
+  // Several boxes, not one: a lone rare interaction (a Flame Orb that halves
+  // Attack, say) is easy to miss in a single draw.
+  for (let round = 0; round < 4; round += 1) {
+    const boxes = generate(settings, full);
+    const restored = decodeBoxes(encodeBoxes(boxes, full), full, settings);
+    assert.ok(restored);
+    const shape = (value: typeof boxes) =>
+      value.map((box) =>
+        box.mons.map((mon) => [
+          mon.species,
+          mon.item,
+          mon.ability,
+          mon.nature,
+          mon.moves.join(','),
+          mon.evs.join(','),
+          mon.tera ?? '',
+          mon.score.toFixed(2),
+          [mon.breakdown.speed, mon.breakdown.bulk, mon.breakdown.ability, mon.breakdown.item, mon.breakdown.moves]
+            .map((part) => part.toFixed(2))
+            .join('/'),
+        ]),
+      );
+    assert.deepEqual(shape(restored as typeof boxes), shape(boxes));
+  }
 });
 
 test('scoring a finished set reproduces the generator', () => {

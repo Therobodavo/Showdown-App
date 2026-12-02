@@ -117,6 +117,10 @@ export function scoreSet(dataset: Dataset, settings: Settings, mon: DraftMon): S
       attack *= 1.3;
       spatk *= 1.3;
     }
+    // A Flame Orb burns its holder, which costs them half their Attack.
+    if (item === 'Flame Orb' && ability !== 'Guts' && ability !== 'Water Veil' && type1 !== 'Fire' && type2 !== 'Fire') {
+      attack *= 0.5;
+    }
 
     // The item is scored through the same helper the generator uses, so a set
     // that was already decided scores identically to one mid-draw.

@@ -11,11 +11,10 @@
 // every existing link valid; inserting one in the middle silently shifts every
 // index after it. The payload carries the table lengths so a link made against
 // larger data is refused rather than decoded into the wrong Pokémon.
-import LZString from 'lz-string';
 import { scoreSet } from './scoring/score.ts';
 import type { Dataset, DraftBox, DraftMon, Settings } from './data/types.ts';
 
-const VERSION = 'v3';
+const VERSION = 'v4';
 
 const NATURES = [
   'Hardy', 'Lonely', 'Brave', 'Adamant', 'Naughty',
@@ -70,29 +69,72 @@ function buildTables(dataset: Dataset): Tables {
   };
 }
 
-const position = (tables: Tables, kind: 'species' | 'items' | 'moves' | 'abilities', name: string): string => {
-  const found = tables.index[kind].get(name);
-  if (found === undefined) throw new Error(`${name} is not in the ${kind} table`);
-  return found.toString(36);
-};
+// Fixed-width base62 fields with no separators. Two characters hold 3,844
+// entries, comfortably above the largest table (1,280 species with every
+// generation loaded). Widths are what makes the separators unnecessary: every
+// record is exactly MON_WIDTH characters.
+const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const MON_WIDTH = 24;
+const EV_CHARS = 7;
+
+function fixed(value: bigint, width: number): string {
+  let out = '';
+  let rest = value;
+  for (let index = 0; index < width; index += 1) {
+    out = ALPHABET[Number(rest % 62n)] + out;
+    rest /= 62n;
+  }
+  return out;
+}
+
+function unfixed(text: string): bigint {
+  let value = 0n;
+  for (const char of text) {
+    const digit = ALPHABET.indexOf(char);
+    if (digit === -1) throw new Error('bad character');
+    value = value * 62n + BigInt(digit);
+  }
+  return value;
+}
+
+/** Six EVs into one number. Each is a multiple of four, so EV/4 fits in 6 bits;
+ *  six of those is 36 bits, which lands in seven base62 characters. */
+function packEvs(evs: number[]): string {
+  let value = 0n;
+  for (const ev of evs) value = value * 64n + BigInt(Math.min(63, Math.round(ev / 4)));
+  return fixed(value, EV_CHARS);
+}
+
+function unpackEvs(text: string): number[] | null {
+  let value = unfixed(text);
+  const evs = [0, 0, 0, 0, 0, 0];
+  for (let index = 5; index >= 0; index -= 1) {
+    evs[index] = Number(value % 64n) * 4;
+    value /= 64n;
+  }
+  return evs;
+}
 
 function encodeMon(tables: Tables, mon: DraftMon): string {
+  if (tables.species.length > 3844 || tables.items.length > 3844 || tables.abilities.length > 3844 || tables.moves.length > 3844) {
+    throw new Error('a table no longer fits in two base62 characters');
+  }
   const ability = tables.index.abilities.get(mon.ability) ?? 0;
-  const tera = mon.tera ? TYPES.indexOf(mon.tera) : -1;
+  const item = mon.item ? (tables.index.items.get(mon.item) ?? -1) + 1 : 0;
+  const tera = mon.tera ? TYPES.indexOf(mon.tera) + 1 : 0;
+  const moves = mon.moves.slice(0, 4).map((move) => tables.index.moves.get(move) ?? 0);
+  while (moves.length < 4) moves.push(0);
+
   return [
-    position(tables, 'species', mon.species),
-    mon.item ? position(tables, 'items', mon.item) : '',
-    ability.toString(36),
-    // Nature is one of 25 fixed names, so it is one character.
-    Math.max(0, NATURES.indexOf(mon.nature)).toString(36),
-    // EVs are multiples of four, so they divide down exactly; two characters
-    // each keeps the field a fixed width nothing can shift.
-    mon.evs.map((ev) => Math.round(ev / 4).toString(36).padStart(2, '0')).join(''),
-    mon.moves.map((move) => position(tables, 'moves', move)).join('>'),
-    // No score and no breakdown: all five components are worked out from the set
-    // itself on the other side, so the link doesn't carry numbers it can derive.
-    tera >= 0 ? tera.toString(36) : '',
-  ].join('|');
+    fixed(BigInt(tables.index.species.get(mon.species) ?? 0), 2),
+    fixed(BigInt(item), 2),
+    fixed(BigInt(ability), 2),
+    fixed(BigInt(Math.max(0, NATURES.indexOf(mon.nature))), 1),
+    packEvs(mon.evs),
+    fixed(BigInt(mon.moves.length), 1),
+    ...moves.map((move) => fixed(BigInt(move), 2)),
+    fixed(BigInt(tera), 1),
+  ].join('');
 }
 
 /** The box, as the `b` parameter of a share link. */
@@ -102,14 +144,17 @@ export function encodeBoxes(boxes: DraftBox[], dataset: Dataset): string {
     // `~`, `|` and `;` are the separators, so a label can't contain them.
     .map(
       (box) =>
-        `${encodeURIComponent(box.label.replace(/[~|;]/g, ' '))}|${box.mons.map((mon) => encodeMon(tables, mon)).join(';')}`,
+        `${encodeURIComponent(box.label.replace(/[~|;]/g, ' '))}|${box.mons.map((mon) => encodeMon(tables, mon)).join('')}`,
     )
     .join('~');
   // Lengths travel with the link: appending to the data leaves a link valid,
   // while a table that has shrunk means indices no longer line up.
   // `-`, not `.`: `.` separates the payload's own header fields.
   const counts = [tables.species, tables.items, tables.moves, tables.abilities].map((names) => names.length).join('-');
-  return `${VERSION}.${counts}.${LZString.compressToEncodedURIComponent(body)}`;
+  // No compression pass on top: the records are already dense base62, where a
+  // generic compressor finds so little repetition that its header outweighs the
+  // saving (2,000 characters of pack became 2,300 once compressed).
+  return `${VERSION}.${counts}.${body}`;
 }
 
 /** Reads a link back. Returns null for anything unexpected — a stale payload, a
@@ -126,43 +171,60 @@ export function decodeBoxes(payload: string, dataset: Dataset, settings: Setting
     return null;
   }
 
-  const body = LZString.decompressFromEncodedURIComponent(packed);
-  if (!body) return null;
+  const body = packed;
 
   const boxes: DraftBox[] = [];
   for (const part of body.split('~')) {
-    // The label is followed by the mons, and the mons are full of `|` too, so
-    // split on the first one only.
     const bar = part.indexOf('|');
     if (bar === -1) return null;
     const label = decodeURIComponent(part.slice(0, bar));
     const rawMons = part.slice(bar + 1);
+    // Records are fixed width, so a length that doesn't divide is a truncated
+    // or hand-edited link — no separators to resynchronise on.
+    if (rawMons.length === 0 || rawMons.length % MON_WIDTH !== 0) return null;
 
     const mons: DraftMon[] = [];
-    for (const raw of rawMons.split(';')) {
-      const [sp, item, ability, nature, evs, moveIds, tera] = raw.split('|');
-      const species = tables.species[parseInt(sp, 36)];
-      if (!species) return null;
-      const data = dataset.species[species];
+    for (let at = 0; at < rawMons.length; at += MON_WIDTH) {
+      const raw = rawMons.slice(at, at + MON_WIDTH);
+      let species: number, item: number, ability: number, nature: number, evs: number[], count: number, tera: number;
+      let moveIds: number[];
+      try {
+        species = Number(unfixed(raw.slice(0, 2)));
+        item = Number(unfixed(raw.slice(2, 4)));
+        ability = Number(unfixed(raw.slice(4, 6)));
+        nature = Number(unfixed(raw.slice(6, 7)));
+        const evText = raw.slice(7, 7 + EV_CHARS);
+        const unpacked = unpackEvs(evText);
+        if (!unpacked) return null;
+        evs = unpacked;
+        count = Number(unfixed(raw.slice(14, 15)));
+        moveIds = [0, 2, 4, 6].map((offset) => Number(unfixed(raw.slice(15 + offset, 17 + offset))));
+        tera = Number(unfixed(raw.slice(23, 24)));
+      } catch {
+        return null;
+      }
 
-      const evValues = (evs ?? '').match(/.{2}/g)?.map((pair) => parseInt(pair, 36) * 4);
-      if (!evValues || evValues.length !== 6) return null;
+      const name = tables.species[species];
+      const data = name ? dataset.species[name] : undefined;
+      if (!name || !data) return null;
 
-      const moves = (moveIds ?? '').split('>').map((index) => tables.moves[parseInt(index, 36)]);
       // 1–4 moves: Ditto is forced to Transform alone.
-      if (moves.length === 0 || moves.length > 4 || moves.some((move) => !move)) return null;
+      if (count < 1 || count > 4) return null;
+      const moves = moveIds.slice(0, count).map((index) => tables.moves[index]);
+      if (moves.some((move) => !move)) return null;
+      if (ability >= tables.abilities.length) return null;
+      if (item > tables.items.length) return null;
 
-      const teraIndex = tera ? parseInt(tera, 36) : -1;
       const decoded: DraftMon = {
-        species,
+        species: name,
         baseSpecies: data.base,
         types: data.types,
-        ability: tables.abilities[parseInt(ability ?? '0', 36)] ?? '',
-        item: item ? (tables.items[parseInt(item, 36)] ?? '') : '',
-        nature: NATURES[parseInt(nature ?? '0', 36)] ?? 'Hardy',
-        evs: evValues,
+        ability: tables.abilities[ability] ?? '',
+        item: item > 0 ? tables.items[item - 1] : '',
+        nature: NATURES[nature] ?? 'Hardy',
+        evs,
         moves,
-        tera: teraIndex >= 0 ? TYPES[teraIndex] : undefined,
+        tera: tera > 0 ? TYPES[tera - 1] : undefined,
         score: 0,
         breakdown: { speed: 0, bulk: 0, ability: 0, item: 0, moves: 0 },
         attempts: 0,
