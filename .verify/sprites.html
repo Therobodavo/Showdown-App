@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><body><pre id="out">RESULTS:
+</pre>
+<script>
+const paths = ['charizardmegax','toxtricitylowkey','linoonegalar','urshifurapidstrike','zaciancrowned','darmanitangalarzen','ogerponwellspring','rattataalola'];
+const out = document.getElementById('out');
+const load = (id) => new Promise((resolve) => {
+  const img = new Image();
+  const timer = setTimeout(() => resolve('TIMEOUT'), 15000);
+  img.onload = () => { clearTimeout(timer); resolve('OK'); };
+  img.onerror = () => { clearTimeout(timer); resolve('FAIL'); };
+  img.src = `https://play.pokemonshowdown.com/sprites/dex/${id}.png`;
+});
+(async () => {
+  await new Promise((r) => setTimeout(r, 1500));
+  for (const id of paths) {
+    const result = await load(id);
+    out.textContent += `${result} ${id}\n`;
+    await new Promise((r2) => setTimeout(r2, 9000));
+  }
+  out.textContent += 'ALL DONE\n';
+})();
+</script></body>

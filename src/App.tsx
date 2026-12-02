@@ -15,6 +15,7 @@ import { generate, reroll } from './scoring/engine.ts';
 import { parsePaste } from './import.ts';
 import { challengeCommand, exportPaste, formatGeneration } from './scoring/format.ts';
 import { decodeBoxes } from './share.ts';
+import { spriteUrls } from './sprites.ts';
 
 const TYPE_COLORS: Record<string, string> = {
   Normal: '#9fa19f', Fire: '#e62829', Water: '#2980ef', Electric: '#fac000',
@@ -23,11 +24,6 @@ const TYPE_COLORS: Record<string, string> = {
   Rock: '#afa981', Ghost: '#704170', Dragon: '#5060e1', Dark: '#624d4e',
   Steel: '#60a1b8', Fairy: '#ef70ef',
 };
-
-function spriteUrl(species: string): string {
-  const id = species.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return `https://play.pokemonshowdown.com/sprites/dex/${id}.png`;
-}
 
 function useDataset(gens: number[]) {
   const key = gens.join(',');
@@ -353,11 +349,26 @@ function NumberField({ value, min, max, onChange }: {
   );
 }
 
-function MonCard({ mon, slot, onReroll }: { mon: DraftMon; slot: number; onReroll: (slot: number) => void }) {
+function MonCard({ mon, slot, onReroll, isSpecies }: {
+  mon: DraftMon;
+  slot: number;
+  onReroll: (slot: number) => void;
+  isSpecies: (name: string) => boolean;
+}) {
+  // Walk the candidate sprite names on error rather than showing a broken image:
+  // a forme with no sprite of its own falls back to its base species.
+  const sprites = spriteUrls(mon.species, mon.baseSpecies ?? mon.species, isSpecies);
+  const [attempt, setAttempt] = useState(0);
   return (
     <article className="card">
       <header>
-        <img src={spriteUrl(mon.species)} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }} />
+        <img
+          src={sprites[Math.min(attempt, sprites.length - 1)]}
+          alt=""
+          loading="lazy"
+          style={{ visibility: attempt >= sprites.length ? 'hidden' : undefined }}
+          onError={() => setAttempt((current) => current + 1)}
+        />
         <div className="who">
           <h3>{mon.species}</h3>
           <div className="badges">
@@ -406,12 +417,13 @@ function MonCard({ mon, slot, onReroll }: { mon: DraftMon; slot: number; onRerol
   );
 }
 
-function BoxPanel({ box, settings, onCopied, onReroll, onImport }: {
+function BoxPanel({ box, settings, onCopied, onReroll, onImport, isSpecies }: {
   box: DraftBox;
   settings: Settings;
   onCopied: (msg: string) => void;
   onReroll: (slot: number) => void;
   onImport: () => void;
+  isSpecies: (name: string) => boolean;
 }) {
   // Hidden until asked for, and genuinely unmounted while hidden: a box you
   // generated for the other player shouldn't be readable in the page source.
@@ -440,7 +452,7 @@ function BoxPanel({ box, settings, onCopied, onReroll, onImport }: {
         <>
           <div className="grid">
             {box.mons.map((mon, index) => (
-              <MonCard key={`${mon.species}-${index}`} mon={mon} slot={index} onReroll={onReroll} />
+              <MonCard key={`${mon.species}-${index}`} mon={mon} slot={index} onReroll={onReroll} isSpecies={isSpecies} />
             ))}
           </div>
 
@@ -679,6 +691,7 @@ export default function App() {
           onCopied={setToast}
           onReroll={rerollSlot}
           onImport={() => setImportTarget(index)}
+          isSpecies={(name) => Boolean(dataset?.species[name])}
         />
       ))}
 

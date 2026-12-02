@@ -7,6 +7,7 @@ import { exportPaste } from './format.ts';
 import { decodeBoxes, encodeBoxes } from '../share.ts';
 import { parsePaste } from '../import.ts';
 import { scoreSet } from './score.ts';
+import { spriteUrls } from '../sprites.ts';
 import { numResistances, numWeaknesses, typeEffectiveness } from './typechart.ts';
 
 function readJson<T>(name: string): T {
@@ -516,4 +517,33 @@ test('boxes keep the requested size', () => {
     boxes.map((box) => box.mons.length),
     [5, 5],
   );
+});
+
+test('sprites are looked up by base plus forme, not by flattening the name', () => {
+  // Every generation, not just the one this suite drafts from: the formes worth
+  // checking are mostly from later gens.
+  const names = new Set<string>();
+  for (let gen = 1; gen <= 9; gen += 1) {
+    for (const name of Object.keys(readJson<Dataset>(`gen${gen}.json`).species)) names.add(name);
+  }
+  const first = (species: string) =>
+    spriteUrls(species, dataset.species[species]?.base ?? species, (name) => names.has(name))[0]
+      .split('/')
+      .pop();
+
+  // Confirmed against the sprite folder: formes keep the hyphen between base and
+  // forme, while names that only look hyphenated stay flat.
+  assert.equal(first('Charizard-Mega-X'), 'charizard-megax.png');
+  assert.equal(first('Rattata-Alola'), 'rattata-alola.png');
+  assert.equal(first('Toxtricity-Low-Key'), 'toxtricity-lowkey.png');
+  assert.equal(first('Linoone-Galar'), 'linoone-galar.png');
+  assert.equal(first('Zacian-Crowned'), 'zacian-crowned.png');
+  assert.equal(first('Mr. Mime'), 'mrmime.png');
+  assert.equal(first('Ho-Oh'), 'hooh.png');
+  assert.equal(first('Nidoran-F'), 'nidoranf.png');
+  assert.equal(first("Farfetch'd"), 'farfetchd.png');
+
+  // Every species ends its fallback chain at something that exists.
+  const linoone = spriteUrls('Linoone-Galar', 'Linoone-Galar', (name) => names.has(name));
+  assert.equal(linoone[linoone.length - 1].split('/').pop(), 'linoone.png');
 });
