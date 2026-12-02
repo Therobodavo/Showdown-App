@@ -152,6 +152,17 @@ button.showhide:hover { color: var(--accent); border-color: var(--accent); }
 
 .hidden-note { margin: 0; color: var(--muted); font-size: 12px; }
 
+.empty {
+  margin: 56px auto;
+  max-width: 46ch;
+  text-align: center;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.empty strong { color: var(--accent); }
+
 .card > header { display: flex; gap: 10px; align-items: flex-start; }
 .card img { width: 56px; height: 56px; object-fit: contain; image-rendering: pixelated; flex: none; }
 .who { min-width: 0; }

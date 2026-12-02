@@ -202,14 +202,6 @@ export default function App() {
 
   const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
 
-  // The URL describes the box that is on screen, not whatever is being edited,
-  // so a copied link always reproduces what the sender is looking at.
-  useEffect(() => {
-    if (!generated) return;
-    const hash = `#${serializeSettings(generated.settings)}`;
-    if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
-  }, [generated]);
-
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 2200);
@@ -218,6 +210,8 @@ export default function App() {
 
   const [generated, setGenerated] = useState<{ settings: Settings; boxes: DraftBox[] } | null>(null);
   const initialised = useRef(false);
+  // A link someone shared carries the whole box spec; a bare visit doesn't.
+  const initialHash = useRef(window.location.hash);
 
   const regenerate = (next: Settings) => {
     if (!dataset) return;
@@ -225,15 +219,24 @@ export default function App() {
     setGenerated({ settings: next, boxes: generate(next, dataset) });
   };
 
-  // One box on first load, so a shared link shows something straight away.
-  // After that, settings only take effect when an action asks for a box.
+  // Opening a shared link shows that box immediately. A plain visit shows
+  // nothing until generate is pressed.
   useEffect(() => {
     if (!dataset || initialised.current) return;
     initialised.current = true;
+    if (initialHash.current.length <= 1) return;
     setGenerated({ settings, boxes: generate(settings, dataset) });
   }, [dataset, settings]);
 
   const dirty = generated !== null && serializeSettings(generated.settings) !== serializeSettings(settings);
+
+  // The URL describes the box that is on screen, not whatever is being edited,
+  // so a copied link always reproduces what the sender is looking at.
+  useEffect(() => {
+    if (!generated) return;
+    const hash = `#${serializeSettings(generated.settings)}`;
+    if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
+  }, [generated]);
 
   const reroll = (slot: number) => {
     const salts = [...settings.salts];
@@ -263,7 +266,7 @@ export default function App() {
             type="button"
             className="primary"
             disabled={!dataset}
-            onClick={() => regenerate({ ...settings, run: settings.run + 1 })}
+            onClick={() => regenerate(generated ? { ...settings, run: settings.run + 1 } : settings)}
           >
             generate
           </button>
@@ -361,7 +364,12 @@ export default function App() {
       {error && <p className="error">Could not load the dataset: {error}</p>}
       {!dataset && !error && <p className="loading">Loading Gen 6 data…</p>}
 
-      {dataset && !generated && <p className="loading">Press generate to roll a box.</p>}
+      {dataset && !generated && (
+        <p className="empty">
+          Click <strong>generate</strong> to create a box. Set the shape above first — or open a shared link
+          to see the box it points at.
+        </p>
+      )}
 
       {/* Each box is rendered with the settings it was generated from, so the
           challenge string always matches what is on screen. */}

@@ -9,6 +9,9 @@ device.
 
 Open **https://therobodavo.github.io/Showdown-App/** — there is nothing to install.
 
+The page starts empty — nothing is generated until you ask for it (opening a shared link
+does show that box straight away).
+
 1. Choose the shape you want: one shared box, or one box per player.
 2. Set how many Pokémon, format, target score.
 3. Press **generate** for another box without changing the seed, or **randomize seed** to
