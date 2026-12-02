@@ -31,5 +31,6 @@ nul
 ON
 *.stackdump
 
-# Note: OwenThing/lua54.exe and lua54.dll ARE committed on purpose —
-# the reference tool must stay runnable.
+# Owen's original tool. Kept on disk as a reference, but the site must not
+# depend on it: src/data/*.json is generated from @pkmn/data by tools/build-data.mjs.
+OwenThing/

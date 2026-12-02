@@ -49,6 +49,7 @@ on screen — so a copied link reproduces exactly what you see.
 | Unique species across boxes | `uq=0` disables | on |
 | Player names | `p1`, `p2` | empty |
 | Re-rolls per slot, e.g. slot 1 re-rolled 19 times | `r=1:19` | none |
+| Generations the pool draws from | `gs=79` | `6` |
 
 So "two boxes of 10, one each" is `#b=2&n=10`, and "one 30-mon pool to draft from" is
 `#n=30`. Same generator, no code change.
@@ -73,10 +74,10 @@ Two things about Pages worth knowing:
 
 ## Why nothing runs locally
 
-The site is a static bundle. `src/data/gen6.json` — every species, move, learnset and the
-hand-tuned scoring table — is generated once and committed, so the browser has everything
-it needs. `OwenThing/` is only the *source* of that data and of the scoring logic; the
-website never executes Lua and doesn't depend on Owen's files at runtime.
+The site is a static bundle. `src/data/` — every species, move, learnset and the
+hand-tuned scoring table — is generated and committed, so the browser has everything it
+needs. `OwenThing/` is not part of the build and is ignored by git: the site must keep
+working if that folder is deleted.
 
 `npm` is needed only if you're changing the generator itself:
 
@@ -86,26 +87,37 @@ npm run dev        # local preview at http://localhost:5173
 npm run typecheck  # tsc --noEmit
 npm test           # seeded generation + type-chart parity with the Lua
 npm run build      # static site in dist/
-npm run data       # regenerate src/data/*.json from OwenThing/
+npm run data:gens  # regenerate src/data/gen7-9.json from @pkmn/data
 ```
 
 ## Data
 
-`src/data/gen6.json` is **generated, not hand-written**: `tools/extract-data.lua` runs
-inside `OwenThing/` under the bundled `lua54.exe` and dumps the species, moves, learnsets
-and the hand-tuned scoring tables to JSON (849 KB, ~107 KB gzipped). The same run writes
-`typechart-fixture.json`, which `npm test` uses to assert the TypeScript port matches the
-Lua's type maths for every pair. Gen 6, species ≤ 721, moves ≤ 621 — same pin as the
-original.
+Everything is **generated, not hand-written**, and every generation ships as its own
+asset so a visit only downloads the ones selected:
+
+| File | Source | Size |
+| --- | --- | --- |
+| `src/data/gen6.json` | Owen's Lua dumps, one-off extraction (species ≤ 721, moves ≤ 621) | 850 KB / 107 KB gz |
+| `src/data/gen7.json`–`gen9.json` | `tools/build-gens.mjs` from `@pkmn/data` | 0.9–1.1 MB / ~100–124 KB gz |
+| `src/data/scoring.json` | ability/move/item scores taken from the Gen 6 extraction | 25 KB |
+
+`typechart-fixture.json` is from the same Gen 6 extraction; `npm test` uses it to assert
+the TypeScript port matches the Lua's type maths for every pair.
+
+What the newer generations cost in quality: the scoring tables are Owen's, tuned for
+Gen 6. A move, ability or item introduced later has no score, so it scores 0 — damaging
+moves still rank by power, but new **status** moves and **items** are effectively skipped,
+and sets for new mons are weaker than Gen 6 ones. Fixing that means extending the tables,
+not changing the code.
 
 ## Layout
 
 | Path | What it is |
 | --- | --- |
-| `OwenThing/` | The original Lua tool and its data dumps. Reference implementation, do not edit. |
+| `OwenThing/` | The original Lua tool. Git-ignored reference only; nothing builds from it. |
 | `src/scoring/engine.ts` | Port of the generation loop. Seeded, parameterised, no React. |
 | `src/scoring/format.ts` | Showdown paste + `/challenge` string. |
-| `tools/` | Data extraction (`extract-data.lua` + `build-data.mjs`). |
+| `tools/` | Data generation: `build-gens.mjs` (gens 7–9 from `@pkmn/data`) and the Gen 6 extraction. |
 | `.github/workflows/deploy.yml` | Build + publish to GitHub Pages. |
 | `notes/web-app-plan.md` | Product/technical plan, including the list of known weaknesses. |
 | `notes/challenge-commands.md` | The original ruleset strings and what each flag does. |

@@ -21,11 +21,20 @@ export function defaultSettings(): Settings {
     labels: ['', ''],
     run: 0,
     rerolls: [],
+    gens: [6],
   };
 }
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+/** `gs=6789` — generations 6, 7, 8 and 9. */
+function parseGens(raw: string): number[] {
+  const gens = [...new Set(raw.split('').map(Number))]
+    .filter((gen) => Number.isInteger(gen) && gen >= 6 && gen <= 9)
+    .sort((a, b) => a - b);
+  return gens.length > 0 ? gens : [6];
 }
 
 /** `r=1:19,4:2` — slot 1 re-rolled 19 times, slot 4 twice. */
@@ -69,6 +78,7 @@ export function parseSettings(hash: string): Settings {
     labels: [params.get('p1') ?? '', params.get('p2') ?? ''],
     run: Math.max(0, Math.round(number('g', 0))),
     rerolls: parseRerolls(params.get('r') ?? ''),
+    gens: parseGens(params.get('gs') ?? ''),
   };
 }
 
@@ -84,6 +94,7 @@ export function serializeSettings(settings: Settings): string {
   if (!settings.itemClause) params.set('ic', '0');
   if (!settings.uniqueAcrossBoxes) params.set('uq', '0');
   if (settings.run > 0) params.set('g', String(settings.run));
+  if (settings.gens.join('') !== '6') params.set('gs', settings.gens.join(''));
   if (settings.labels[0].trim()) params.set('p1', settings.labels[0].trim());
   if (settings.labels[1].trim()) params.set('p2', settings.labels[1].trim());
   const rerollParts = settings.rerolls

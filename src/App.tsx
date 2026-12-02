@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import dataUrl from './data/gen6.json?url';
+import { AVAILABLE_GENERATIONS, loadDataset } from './data/load.ts';
 import type { Dataset, DraftBox, DraftMon, Settings } from './data/types.ts';
 import { MAX_SIZE, MIN_SIZE, parseSettings, serializeSettings, shareUrl } from './config.ts';
 import { generate } from './scoring/engine.ts';
@@ -19,15 +19,16 @@ function spriteUrl(species: string): string {
   return `https://play.pokemonshowdown.com/sprites/dex/${id}.png`;
 }
 
-function useDataset() {
+function useDataset(gens: number[]) {
+  const key = gens.join(',');
   const [dataset, setDataset] = useState<Dataset | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    fetch(dataUrl)
-      .then((response) => response.json())
-      .then((json) => {
-        if (alive) setDataset(json as Dataset);
+    setError(null);
+    loadDataset(key.split(',').map(Number))
+      .then((loaded) => {
+        if (alive) setDataset(loaded);
       })
       .catch((cause: unknown) => {
         if (alive) setError(String(cause));
@@ -35,7 +36,7 @@ function useDataset() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [key]);
   return { dataset, error };
 }
 
@@ -196,8 +197,8 @@ function BoxPanel({ box, settings, onCopied, onReroll }: {
 }
 
 export default function App() {
-  const { dataset, error } = useDataset();
   const [settings, setSettings] = useState<Settings>(() => parseSettings(window.location.hash));
+  const { dataset, error } = useDataset(settings.gens);
   const [toast, setToast] = useState<string | null>(null);
 
   const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
@@ -308,6 +309,28 @@ export default function App() {
         </div>
 
         <div className="group">
+          <span className="group-label">Generations</span>
+          <div className="segmented">
+            {AVAILABLE_GENERATIONS.map((gen) => (
+              <button
+                key={gen}
+                type="button"
+                className={settings.gens.includes(gen) ? 'on' : ''}
+                title={`Draw from Pokémon up to generation ${gen}`}
+                onClick={() => {
+                  const next = settings.gens.includes(gen)
+                    ? settings.gens.filter((other) => other !== gen)
+                    : [...settings.gens, gen].sort((a, b) => a - b);
+                  if (next.length > 0) update({ gens: next });
+                }}
+              >
+                {gen}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="group">
           <span className="group-label">Target score {settings.target}</span>
           <input
             type="range"
@@ -356,7 +379,7 @@ export default function App() {
       </section>
 
       {error && <p className="error">Could not load the dataset: {error}</p>}
-      {!dataset && !error && <p className="loading">Loading Gen 6 data…</p>}
+      {!dataset && !error && <p className="loading">Loading Pokémon data…</p>}
 
       {dataset && !generated && (
         <p className="empty">

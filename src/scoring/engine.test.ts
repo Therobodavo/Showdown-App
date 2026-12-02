@@ -27,6 +27,7 @@ const base: Settings = {
   itemClause: true,
   uniqueAcrossBoxes: true,
   labels: ['', ''],
+  gens: [6],
   run: 0,
   rerolls: [],
 };

@@ -95,6 +95,8 @@ export interface Settings {
   /** How many times each slot has been re-rolled, indexed by slot. Replaying them
    *  reproduces the box without putting any Pokémon in the URL. */
   rerolls: number[];
+  /** Which generations the pool may draw from. */
+  gens: number[];
 }
 
 export interface ScoreBreakdown {

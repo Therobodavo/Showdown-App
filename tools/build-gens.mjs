@@ -1,0 +1,99 @@
+// Builds src/data/gen*.json from @pkmn/data, so nothing the site ships depends on
+// OwenThing/. The hand-tuned scoring tables are the one thing taken from the
+// original work: they were extracted once into src/data/scoring.json.
+//
+// Run: npm run data:gens
+import { Dex } from '@pkmn/dex';
+import { Generations } from '@pkmn/data';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const outDir = path.join(root, 'src', 'data');
+mkdirSync(outDir, { recursive: true });
+
+const gens = new Generations(Dex);
+const GENERATIONS = [7, 8, 9];
+
+// Scoring tables come from the Gen 6 dataset once, then are shared by every gen.
+const gen6Path = path.join(outDir, 'gen6.json');
+const gen6 = JSON.parse(readFileSync(gen6Path, 'utf8'));
+writeFileSync(path.join(outDir, 'scoring.json'), JSON.stringify(gen6.scores));
+console.log(`wrote src/data/scoring.json (${Object.keys(gen6.scores.moveScores).length} move scores)`);
+
+function encode(value) {
+  return JSON.stringify(value);
+}
+
+for (const num of GENERATIONS) {
+  const gen = gens.get(num);
+
+  const moves = {};
+  for (const move of gen.moves) {
+    if (move.isNonstandard) continue;
+    if (!move.name || !move.type || !move.category) continue;
+    const multihit = Array.isArray(move.multihit) ? move.multihit[move.multihit.length - 1] : (move.multihit ?? 0);
+    moves[move.name] = {
+      type: move.type,
+      category: move.category,
+      basePower: move.basePower ?? 0,
+      // `1` is the original dump's code for "never misses".
+      accuracy: move.accuracy === true ? 1 : (move.accuracy ?? 1),
+      hasSecondary: Boolean(move.secondary),
+      contact: Boolean(move.flags?.contact),
+      punch: Boolean(move.flags?.punch),
+      bite: Boolean(move.flags?.bite),
+      recoil: Boolean(move.recoil || move.hasCrashDamage),
+      multihit,
+      pulse: Boolean(move.flags?.pulse),
+      heal: Boolean(move.flags?.heal),
+      priority: move.priority ?? 0,
+      target: move.target === 'allAdjacentFoes' ? 2 : move.target === 'allAdjacent' ? 1 : 0,
+      num: move.num,
+    };
+  }
+
+  // Cosmetic variants (Pikachu-Hoenn, Vivillon patterns) and battle-only formes
+  // (Megas, Gmax) are separate entries in the dex but not separate mons to draft.
+  const cosmetic = new Set();
+  for (const mon of gen.species) {
+    for (const forme of mon.cosmeticFormes ?? []) cosmetic.add(forme);
+  }
+
+  const species = {};
+  const learnsets = {};
+  let pending = 0;
+
+  for (const mon of gen.species) {
+    if (mon.isNonstandard) continue;
+    if (mon.battleOnly) continue;
+    if (cosmetic.has(mon.name)) continue;
+    if (!mon.name || !mon.types?.length || mon.num <= 0) continue;
+
+    species[mon.name] = {
+      num: mon.num,
+      types: [...mon.types],
+      abilities: [mon.abilities[0] ?? '', mon.abilities[1] ?? '', mon.abilities.H ?? ''],
+      baseStats: { ...mon.baseStats },
+      hasEvos: Boolean(mon.evos?.length),
+    };
+
+    pending += 1;
+    const learnset = await gen.learnsets.get(mon.name);
+    const names = new Set();
+    for (const moveId of Object.keys(learnset?.learnset ?? {})) {
+      const move = gen.moves.get(moveId);
+      if (move && moves[move.name]) names.add(move.name);
+    }
+    learnsets[mon.name] = [...names].sort();
+  }
+
+  const payload = { gen: num, species, moves, learnsets };
+  const file = path.join(outDir, `gen${num}.json`);
+  writeFileSync(file, encode(payload));
+  const kb = (statSync(file).size / 1024).toFixed(0);
+  console.log(
+    `wrote src/data/gen${num}.json: ${pending} species, ${Object.keys(moves).length} moves, ${kb} KB`,
+  );
+}
