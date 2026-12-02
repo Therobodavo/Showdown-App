@@ -23,6 +23,8 @@ export function defaultSettings(): Settings {
     itemClause: true,
     uniqueAcrossBoxes: true,
     strictItems: false,
+    megaMax: 1,
+    gmaxMax: 1,
     labels: ['', ''],
     run: 0,
     rerolls: [],
@@ -91,6 +93,8 @@ export function parseSettings(hash: string): Settings {
     itemClause: flag('ic', true),
     uniqueAcrossBoxes: flag('uq', true),
     strictItems: flag('si', false),
+    megaMax: clamp(Math.round(number('mg', 1)), 0, 6),
+    gmaxMax: clamp(Math.round(number('gx', 1)), 0, 6),
     labels: [params.get('p1') ?? '', params.get('p2') ?? ''],
     run: Math.max(0, Math.round(number('g', 0))),
     rerolls: parseRerolls(params.get('r') ?? ''),
@@ -114,6 +118,8 @@ export function serializeSettings(settings: Settings): string {
   if (!settings.itemClause) params.set('ic', '0');
   if (!settings.uniqueAcrossBoxes) params.set('uq', '0');
   if (settings.strictItems) params.set('si', '1');
+  if (settings.megaMax !== 1) params.set('mg', String(settings.megaMax));
+  if (settings.gmaxMax !== 1) params.set('gx', String(settings.gmaxMax));
   if (settings.run > 0) params.set('g', String(settings.run));
   // A partial selection is the only thing worth writing: both "all" and "none"
   // mean every generation.

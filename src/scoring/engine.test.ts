@@ -31,6 +31,8 @@ const base: Settings = {
   itemClause: true,
   uniqueAcrossBoxes: true,
   strictItems: false,
+  megaMax: 1,
+  gmaxMax: 1,
   labels: ['', ''],
   gens: [6],
   run: 0,
@@ -111,6 +113,12 @@ test('every move and ability the data can reach has a score', () => {
 
   assert.deepEqual([...unscoredMoves], []);
   assert.deepEqual([...unscoredAbilities], []);
+
+  // Same guard for the item pool: an unscored item is silently rejected when a
+  // set is validated, so a missing number makes the item vanish from boxes.
+  const items = readJson<Record<string, unknown>>('items.json');
+  const unscoredItems = Object.keys(items).filter((item) => !(item in scoring.itemScores));
+  assert.deepEqual(unscoredItems, []);
 });
 
 test('every generated set is paste-shaped', () => {
@@ -204,6 +212,28 @@ test('a pool never hands out an item from a newer generation', () => {
       assert.equal(modern.includes(mon.item), false, `${mon.item} is newer than Gen 6`);
     }
   }
+});
+
+test('megas stay within the allowance and keep their stone', () => {
+  const items = readJson<Record<string, { gen: number; tags?: string[] }>>('items.json');
+  // Stones only score in the merged table, so the pool must be built from it —
+  // Gen 6's own `scores` predates them and a 0 would reject every mega.
+  const withItems = { ...dataset, items, scores: readJson<Dataset['scores']>('scoring.json') };
+  let seen = 0;
+
+  for (let run = 0; run < 20; run += 1) {
+    const box = generateBox({ ...base, gens: [6], megaMax: 1, gmaxMax: 0, run }, withItems, 0);
+    const megas = box.mons.filter((mon) => dataset.species[mon.species]?.mega);
+    assert.ok(megas.length <= 1, 'more megas than the allowance');
+    seen += megas.length;
+    for (const mega of megas) {
+      const form = dataset.species[mega.species];
+      assert.equal(mega.item, form.stone, 'the stone should follow the form');
+      assert.equal(mega.baseSpecies, form.base, 'the paste needs the base species');
+    }
+  }
+
+  assert.ok(seen > 0, 'expected at least one mega across 20 boxes');
 });
 
 test('boxes keep the requested size', () => {

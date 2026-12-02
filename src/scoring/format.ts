@@ -7,7 +7,10 @@ export function exportMon(mon: DraftBox['mons'][number], formatGen = 6): string 
   // Older formats don't have the later machinery: Gen 1 has no held items, and
   // Gens 1-2 have no abilities, natures or EVs. Those lines are omitted rather
   // than exported empty, so the paste stays legal for the format it names.
-  const lines = [formatGen >= 2 && mon.item ? `${mon.species} @ ${mon.item}` : mon.species];
+  // A Mega is pasted as its base species holding the stone — "Charizard @
+  // Charizardite X", never "Charizard-Mega-X @ Charizardite X".
+  const name = mon.baseSpecies ?? mon.species;
+  const lines = [formatGen >= 2 && mon.item ? `${name} @ ${mon.item}` : name];
   if (formatGen >= 3 && mon.ability) lines.push(`Ability: ${mon.ability}`);
   lines.push('Level: 50');
   if (formatGen >= 3) {

@@ -34,6 +34,9 @@ interface SlotArgs {
   usedItems: Set<string>;
   blocked: Set<string>;
   itemList: string[];
+  /** False once the box has used up its allowance of that gimmick. */
+  allowMega: boolean;
+  allowGmax: boolean;
 }
 
 interface SpeciesPick {
@@ -116,7 +119,11 @@ function pickSpecies(args: SlotArgs): SpeciesPick | null {
     if (!settings.subLegendary && mon.subLegendary) continue;
     if (!settings.ultraBeast && mon.ultraBeast) continue;
     if (!settings.mythical && mon.mythical) continue;
-    if (bstOf(mon) > 600 && species !== 'Regigigas' && species !== 'Slaking') continue;
+    if (mon.mega && !args.allowMega) continue;
+    if (mon.gmax && !args.allowGmax) continue;
+    // The cap keeps the pool from being all legendaries; a Mega is supposed to be
+    // over it, and its own gimmick allowance controls how many appear.
+    if (!mon.mega && !mon.gmax && bstOf(mon) > 600 && species !== 'Regigigas' && species !== 'Slaking') continue;
     pool.push({ species });
   }
 
@@ -218,7 +225,8 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
     const abilityBoost = scores.abilityBoosts[ability];
 
     // --- item
-    let item = drawItem(args, mon);
+    // A Mega brings its stone; nothing else does, and stones are never drawn.
+    let item = mon.stone ?? drawItem(args, mon);
 
     // --- stats
     let attack = calculateStat(mon.baseStats.atk, evs[1], 31, natureMod[1], false);
@@ -637,6 +645,7 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
     if (target * 0.9 <= totalScore && totalScore <= target * 1.1 && itemOk && moveSanity) {
       return {
         species,
+        baseSpecies: mon.base,
         types: [...mon.types],
         ability,
         item,
@@ -690,6 +699,8 @@ export function generateBox(
   const mons: DraftMon[] = [];
   const itemList = buildItemList(dataset, settings);
   let consecutiveFailures = 0;
+  let megas = 0;
+  let gmaxes = 0;
 
   for (let slot = 0; slot < settings.size; slot += 1) {
     if (consecutiveFailures >= 10) break;
@@ -701,6 +712,8 @@ export function generateBox(
       usedItems,
       blocked,
       itemList,
+      allowMega: megas < settings.megaMax,
+      allowGmax: gmaxes < settings.gmaxMax,
     };
     const mon = generateSlot(args);
     if (!mon) {
@@ -710,6 +723,9 @@ export function generateBox(
     consecutiveFailures = 0;
     mons.push(mon);
     usedSpecies.add(mon.species);
+    const form = dataset.species[mon.species];
+    if (form?.mega) megas += 1;
+    if (form?.gmax) gmaxes += 1;
     if (settings.itemClause) usedItems.add(mon.item);
   }
 
@@ -747,6 +763,9 @@ function rollSlot(
     usedItems: new Set(excludeItems),
     blocked: new Set(),
     itemList: buildItemList(dataset, settings),
+    // A re-roll replaces one slot, so the rest of the box still holds its gimmicks.
+    allowMega: settings.megaMax > 0,
+    allowGmax: settings.gmaxMax > 0,
   };
   return generateSlot(args);
 }

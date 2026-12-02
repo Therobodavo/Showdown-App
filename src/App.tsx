@@ -188,6 +188,40 @@ function FiltersMenu({ settings, update }: {
                 checked={settings.mythical}
                 onChange={(mythical) => update({ mythical })}
               />
+
+              <p className="filter-section">Gimmicks</p>
+              <div className="gimmick-row">
+                <Toggle
+                  label="Mega Evolution"
+                  hint="Draft Megas with their stone. Only one can Mega Evolve per battle, so one per box is the default."
+                  checked={settings.megaMax > 0}
+                  onChange={(on) => update({ megaMax: on ? 1 : 0 })}
+                />
+                {settings.megaMax > 0 && (
+                  <NumberField
+                    value={settings.megaMax}
+                    min={1}
+                    max={6}
+                    onChange={(megaMax) => update({ megaMax })}
+                  />
+                )}
+              </div>
+              <div className="gimmick-row">
+                <Toggle
+                  label="Gigantamax"
+                  hint="Allow Gmax forms as picks. Every mon can Dynamax, so this only controls the 34 Gmax formes."
+                  checked={settings.gmaxMax > 0}
+                  onChange={(on) => update({ gmaxMax: on ? 1 : 0 })}
+                />
+                {settings.gmaxMax > 0 && (
+                  <NumberField
+                    value={settings.gmaxMax}
+                    min={1}
+                    max={6}
+                    onChange={(gmaxMax) => update({ gmaxMax })}
+                  />
+                )}
+              </div>
             </div>
           </>
         )}

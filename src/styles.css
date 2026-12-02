@@ -164,6 +164,8 @@ button.reroll { font-size: 12px; padding: 3px 8px; color: var(--muted); }
 }
 .filter-section:first-child { margin-top: 2px; }
 .dropdown-menu.filters .toggle { display: flex; padding: 4px 2px; border-radius: 6px; }
+.gimmick-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gimmick-row input.number { width: 54px; }
 .dropdown-menu.filters .toggle:hover { background: var(--panel-2); }
 
 .toggles { flex-direction: row; gap: 16px; flex-wrap: wrap; }

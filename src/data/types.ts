@@ -15,6 +15,14 @@ export interface SpeciesData {
   ultraBeast?: boolean;
   /** Event-only mythicals like Mew and Jirachi. Absent when false. */
   mythical?: boolean;
+  /** A Mega/Primal form: drafted as `base` holding `stone`. */
+  mega?: boolean;
+  /** A Gigantamax form: drafted as `base`, no item. */
+  gmax?: boolean;
+  /** The species that goes in the paste for a Mega or Gmax form. */
+  base?: string;
+  /** The Mega stone the form requires. */
+  stone?: string;
 }
 
 export interface MoveData {
@@ -113,6 +121,10 @@ export interface Settings {
   /** Only hand out items that exist in the selected generations. Off by default,
    *  because a rental-box draft is more fun with the good item available. */
   strictItems: boolean;
+  /** Mega Evolutions allowed per box (0 = none). One is the battle limit. */
+  megaMax: number;
+  /** Gigantamax forms allowed per box (0 = none). */
+  gmaxMax: number;
   labels: [string, string];
   /** How many times "generate" has been pressed on this seed. Part of the RNG
    *  derivation, so the same seed steps through the same series of boxes. */
@@ -134,6 +146,9 @@ export interface ScoreBreakdown {
 
 export interface DraftMon {
   species: string;
+  /** Set only for Mega/Gmax: the species the paste has to name (Charizard, not
+   *  Charizard-Mega-X), because Showdown derives the form from the stone. */
+  baseSpecies?: string;
   types: string[];
   ability: string;
   item: string;

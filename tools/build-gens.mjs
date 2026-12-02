@@ -14,6 +14,15 @@ const outDir = path.join(root, 'src', 'data');
 mkdirSync(outDir, { recursive: true });
 
 const gens = new Generations(Dex);
+
+// The dex maps stones to the form they produce; invert it so each form knows the
+// stone it needs. This covers Megas and Primals (Red Orb, Blue Orb).
+const stoneForForm = {};
+for (const item of Dex.items.all()) {
+  // `megaStone` is a map of base species -> forme, so one stone can cover a split
+  // Mega (Charizardite X -> Charizard-Mega-X).
+  for (const forme of Object.values(item.megaStone ?? {})) stoneForForm[forme] = item.name;
+}
 // Gen 6 keeps its original extraction (src/data/gen6.json); the rest are built here.
 const GENERATIONS = [1, 2, 3, 4, 5, 7, 8, 9];
 
@@ -79,9 +88,40 @@ for (const name of Object.keys(gen6.species)) {
     tagged += 1;
   }
 }
-if (dropped > 0 || tagged > 0) {
+// Owen's dump predates Mega Evolutions' forms entirely, and Gen 6 is where they
+// live, so they're added here with the stone each one needs.
+let megas = 0;
+for (const mon of gen6Dex.species) {
+  const stone = stoneForForm[mon.name];
+  if (!stone || gen6.species[mon.name] || mon.isNonstandard) continue;
+
+  gen6.species[mon.name] = {
+    num: mon.num,
+    types: [...mon.types],
+    abilities: [mon.abilities[0] ?? '', mon.abilities[1] ?? '', mon.abilities.H ?? ''],
+    baseStats: { ...mon.baseStats },
+    hasEvos: false,
+    ...legendaryFlags(mon),
+    mega: true,
+    base: mon.battleOnly ?? mon.baseSpecies,
+    stone,
+  };
+
+  const learnset = await gen6Dex.learnsets.get(mon.battleOnly ?? mon.baseSpecies);
+  const moves = new Set();
+  for (const id of Object.keys(learnset?.learnset ?? {})) {
+    const move = gen6Dex.moves.get(id);
+    if (move && gen6.scores.moveScores[move.name] !== undefined) moves.add(move.name);
+  }
+  gen6.learnsets[mon.name] = [...moves].sort();
+  megas += 1;
+}
+
+if (dropped > 0 || tagged > 0 || megas > 0) {
   writeFileSync(path.join(outDir, 'gen6.json'), JSON.stringify(gen6));
-  console.log(`updated src/data/gen6.json: ${dropped} form(s) dropped, ${tagged} species tagged`);
+  console.log(
+    `updated src/data/gen6.json: ${dropped} form(s) dropped, ${tagged} tagged, ${megas} mega form(s) added`,
+  );
 }
 
 const scores = mergeScores(gen6.scores, extra);
@@ -107,6 +147,17 @@ for (const [name, entry] of Object.entries(itemExtras)) {
   scores.itemScores[name] = entry.score;
   items[name] = { gen: entry.gen };
 }
+// Mega stones only ever arrive on the mega they belong to, so they stay out of the
+// general pool (the `mega` tag filters them out of drawItem). One score for all of
+// them: a stone costs an item slot and buys a form whose own stats already count.
+const stoneNames = [...new Set(Object.values(stoneForForm))];
+for (const name of stoneNames) {
+  const entry = dexItems.get(name);
+  if (!entry) continue;
+  if (scores.itemScores[name] === undefined) scores.itemScores[name] = 4;
+  items[name] = { gen: entry.gen ?? 6, tags: ['mega'] };
+}
+
 writeFileSync(path.join(outDir, 'items.json'), JSON.stringify(items));
 console.log(`wrote src/data/items.json (${Object.keys(items).length} curated items)`);
 writeFileSync(path.join(outDir, 'scoring.json'), JSON.stringify(scores));
@@ -174,20 +225,27 @@ for (const num of GENERATIONS) {
     if (mon.isNonstandard) continue;
     if (!mon.name || !mon.types?.length || mon.num <= 0) continue;
     if (cosmetic.has(mon.name)) continue;
+
+    const stone = stoneForForm[mon.name];
+    const isMega = Boolean(stone);
+    const isGmax = mon.forme === 'Gmax' || /-Gmax$/.test(mon.name);
+    // Megas and Gmax are drafted only when their setting allows them; every other
+    // in-battle form stays out entirely.
+    if (!isMega && !isGmax) {
     // Forms you transform INTO mid-battle, not mons you draft: Megas, Primals and
     // Eternamax (battleOnly), Gmax (its own forme), and Totems. These come back
     // with the mechanics settings. Deliberately not `changesFrom`, which also
     // covers forms that are legitimately drafted — Landorus-Therian, Rotom-Wash,
     // the Silvally types, Calyrex-Shadow.
-    if (mon.battleOnly) continue;
-    if (mon.forme === 'Gmax') continue;
-    if (/-Totem$/.test(mon.name)) continue;
+      if (mon.battleOnly) continue;
+      if (/-Totem$/.test(mon.name)) continue;
+    }
     // Forms that only exist while holding a specific item — Arceus plates,
     // Silvally memories, Giratina-Origin, Zacian-Crowned, Ogerpon's masks. The box
     // hands out random items, so the form and the item would contradict each
     // other. Rotom's appliances and the Calyrex fusions use key items, not held
     // ones, so they stay.
-    if (mon.requiredItem || mon.requiredItems?.length) continue;
+    if (!isMega && (mon.requiredItem || mon.requiredItems?.length)) continue;
 
     species[mon.name] = {
       num: mon.num,
@@ -196,10 +254,19 @@ for (const num of GENERATIONS) {
       baseStats: { ...mon.baseStats },
       hasEvos: Boolean(mon.evos?.length),
       ...legendaryFlags(mon),
+      // A Mega is drafted as its base species holding its stone; the form only
+      // decides the stats. `base` is what the paste has to name.
+      mega: isMega || undefined,
+      gmax: isGmax || undefined,
+      base: isMega || isGmax ? (mon.battleOnly ?? mon.changesFrom ?? mon.baseSpecies) : undefined,
+      stone: stone || undefined,
     };
 
     pending += 1;
-    const learnset = await gen.learnsets.get(mon.name);
+    // A Mega or Gmax form inherits the base species' learnset; asking the dex for
+    // the forme's own name returns nothing.
+    const learnFrom = isMega || isGmax ? (mon.battleOnly ?? mon.changesFrom ?? mon.baseSpecies) : mon.name;
+    const learnset = await gen.learnsets.get(learnFrom);
     const names = new Set();
     for (const moveId of Object.keys(learnset?.learnset ?? {})) {
       const move = gen.moves.get(moveId);
