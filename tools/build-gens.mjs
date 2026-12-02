@@ -100,9 +100,16 @@ for (const num of GENERATIONS) {
 
   for (const mon of gen.species) {
     if (mon.isNonstandard) continue;
-    if (mon.battleOnly) continue;
-    if (cosmetic.has(mon.name)) continue;
     if (!mon.name || !mon.types?.length || mon.num <= 0) continue;
+    if (cosmetic.has(mon.name)) continue;
+    // Forms you transform INTO mid-battle, not mons you draft: Megas, Primals and
+    // Eternamax (battleOnly), Gmax (its own forme), and Totems. These come back
+    // with the mechanics settings. Deliberately not `changesFrom`, which also
+    // covers forms that are legitimately drafted — Landorus-Therian, Rotom-Wash,
+    // the Silvally types, Calyrex-Shadow.
+    if (mon.battleOnly) continue;
+    if (mon.forme === 'Gmax') continue;
+    if (/-Totem$/.test(mon.name)) continue;
 
     species[mon.name] = {
       num: mon.num,
