@@ -69,8 +69,9 @@ function buildItemList(dataset: Dataset, settings: Settings): string[] {
   const usable = (item: string): boolean => {
     const meta = dataset.items?.[item];
     if (!meta) return true;
-    // An item can't appear in a pool older than the game that introduced it.
-    if (meta.gen > newest) return false;
+    // Optional: an item can't appear in a pool older than the game that introduced
+    // it. Off by default — most drafts would rather have the item.
+    if (settings.strictItems && meta.gen > newest) return false;
     // Gimmick items need their form/move pairing, which doesn't exist yet.
     if (meta.tags?.includes('mega') || meta.tags?.includes('z')) return false;
     return true;

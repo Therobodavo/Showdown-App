@@ -30,6 +30,7 @@ const base: Settings = {
   mythical: true,
   itemClause: true,
   uniqueAcrossBoxes: true,
+  strictItems: false,
   labels: ['', ''],
   gens: [6],
   run: 0,
@@ -198,7 +199,7 @@ test('a pool never hands out an item from a newer generation', () => {
   assert.ok(modern.length > 0, 'expected some post-Gen 6 items in items.json');
 
   for (let run = 0; run < 8; run += 1) {
-    const box = generateBox({ ...base, gens: [6], run }, withItems, 0);
+    const box = generateBox({ ...base, gens: [6], strictItems: true, run }, withItems, 0);
     for (const mon of box.mons) {
       assert.equal(modern.includes(mon.item), false, `${mon.item} is newer than Gen 6`);
     }

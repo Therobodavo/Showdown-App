@@ -156,6 +156,12 @@ function FiltersMenu({ settings, update }: {
                 checked={settings.fullyEvolvedOnly}
                 onChange={(fullyEvolvedOnly) => update({ fullyEvolvedOnly })}
               />
+              <Toggle
+                label="Items match generations"
+                hint="Only hand out items that exist in the selected generations. Off by default, since the newer items are usually the good ones."
+                checked={settings.strictItems}
+                onChange={(strictItems) => update({ strictItems })}
+              />
 
               <p className="filter-section">Legendary classes</p>
               <Toggle

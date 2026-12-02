@@ -110,6 +110,9 @@ export interface Settings {
   itemClause: boolean;
   /** Keep the two boxes free of duplicate species. */
   uniqueAcrossBoxes: boolean;
+  /** Only hand out items that exist in the selected generations. Off by default,
+   *  because a rental-box draft is more fun with the good item available. */
+  strictItems: boolean;
   labels: [string, string];
   /** How many times "generate" has been pressed on this seed. Part of the RNG
    *  derivation, so the same seed steps through the same series of boxes. */

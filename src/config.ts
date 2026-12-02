@@ -22,6 +22,7 @@ export function defaultSettings(): Settings {
     mythical: true,
     itemClause: true,
     uniqueAcrossBoxes: true,
+    strictItems: false,
     labels: ['', ''],
     run: 0,
     rerolls: [],
@@ -89,6 +90,7 @@ export function parseSettings(hash: string): Settings {
     mythical: flag('my', true),
     itemClause: flag('ic', true),
     uniqueAcrossBoxes: flag('uq', true),
+    strictItems: flag('si', false),
     labels: [params.get('p1') ?? '', params.get('p2') ?? ''],
     run: Math.max(0, Math.round(number('g', 0))),
     rerolls: parseRerolls(params.get('r') ?? ''),
@@ -111,6 +113,7 @@ export function serializeSettings(settings: Settings): string {
   if (!settings.mythical) params.set('my', '0');
   if (!settings.itemClause) params.set('ic', '0');
   if (!settings.uniqueAcrossBoxes) params.set('uq', '0');
+  if (settings.strictItems) params.set('si', '1');
   if (settings.run > 0) params.set('g', String(settings.run));
   // A partial selection is the only thing worth writing: both "all" and "none"
   // mean every generation.
