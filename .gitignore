@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Env
+.env
+.env.*
+
+# Logs
+*.log
+npm-debug.log*
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Session notes (Buffy working context)
+notes/sessions/
+
+# Windows reserved device names / crash dumps
+nul
+ON
+*.stackdump
+
+# Note: OwenThing/lua54.exe and lua54.dll ARE committed on purpose —
+# the reference tool must stay runnable.
