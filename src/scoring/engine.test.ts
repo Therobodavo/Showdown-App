@@ -24,10 +24,12 @@ const base: Settings = {
   doubles: true,
   target: 55,
   fullyEvolvedOnly: false,
-  restricted: true,
-  subLegendary: true,
-  ultraBeast: true,
-  mythical: true,
+  legendary: {
+    restricted: { min: 0, max: 1 },
+    subLegendary: { min: 0, max: 1 },
+    ultraBeast: { min: 0, max: 1 },
+    mythical: { min: 0, max: 1 },
+  },
   itemClause: true,
   uniqueAcrossBoxes: true,
   strictItems: false,
@@ -188,9 +190,36 @@ test('two boxes do not share species when uniqueness is on', () => {
   assert.equal(new Set(species).size, species.length);
 });
 
-test('each legendary class is excluded unless allowed', () => {
-  const off = { restricted: false, subLegendary: false, ultraBeast: false, mythical: false };
-  const [box] = generate({ ...base, size: 20, ...off }, dataset);
+test('item-forms always hold the item their type depends on', () => {
+  const none = { min: 0, max: 0 };
+  const [box] = generate(
+    {
+      ...base,
+      size: 30,
+      gens: [7, 9],
+      legendary: { restricted: { min: 0, max: 3 }, subLegendary: none, ultraBeast: none, mythical: { min: 0, max: 3 } },
+    },
+    dataset,
+  );
+  const forms = box.mons.filter((mon) => dataset.species[mon.species]?.item);
+  for (const mon of forms) {
+    assert.equal(mon.item, dataset.species[mon.species].item, `${mon.species} must bring its own item`);
+  }
+  // And no unplanned mon ever picks one up from the shuffle.
+  for (const mon of box.mons) {
+    const meta = dataset.items?.[mon.item];
+    if (meta?.tags?.includes('form')) {
+      assert.ok(dataset.species[mon.species]?.item === mon.item, `${mon.item} on a mon that has no use for it`);
+    }
+  }
+});
+
+test('legendary classes are planned, and off means none', () => {
+  const none = { min: 0, max: 0 };
+  const [box] = generate(
+    { ...base, size: 20, legendary: { restricted: none, subLegendary: none, ultraBeast: none, mythical: none } },
+    dataset,
+  );
   assert.equal(box.mons.length, 20);
   for (const mon of box.mons) {
     const data = dataset.species[mon.species];
@@ -201,8 +230,17 @@ test('each legendary class is excluded unless allowed', () => {
     );
   }
 
-  const [withLegends] = generate({ ...base, size: 20 }, dataset);
-  assert.equal(withLegends.mons.length, 20);
+  // A minimum is a guarantee: exactly one mythical has to appear.
+  const [one] = generate(
+    {
+      ...base,
+      size: 20,
+      legendary: { restricted: none, subLegendary: none, ultraBeast: none, mythical: { min: 1, max: 1 } },
+    },
+    dataset,
+  );
+  const mythicals = one.mons.filter((mon) => dataset.species[mon.species]?.mythical);
+  assert.equal(mythicals.length, 1);
 });
 
 test('a pool never hands out an item from a newer generation', () => {

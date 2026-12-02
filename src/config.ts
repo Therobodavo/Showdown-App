@@ -8,6 +8,25 @@ export const DEFAULT_TARGET = 55;
 export const MIN_SIZE = 1;
 export const MAX_SIZE = 60;
 
+/** How many of each legendary class a box carries by default: at most one. */
+export const LEGENDARY_DEFAULTS = {
+  restricted: { min: 0, max: 1 },
+  subLegendary: { min: 0, max: 1 },
+  ultraBeast: { min: 0, max: 1 },
+  mythical: { min: 0, max: 1 },
+} as const;
+
+/** The old `lg=0` switch turned off every legendary class at once. */
+function legendaryAllowed(
+  params: URLSearchParams,
+  key: string,
+  fallback: { min: number; max: number },
+): { min: number; max: number } {
+  const raw = params.get(key);
+  if (raw === null) return { ...fallback };
+  return raw === '0' ? { min: 0, max: 0 } : { ...fallback };
+}
+
 /** Defaults for `Settings.gimmicks`; the URL only writes what differs. */
 export const GIMMICK_DEFAULTS = {
   mega: { min: 0, max: 1 },
@@ -25,13 +44,15 @@ export function defaultSettings(): Settings {
     doubles: true,
     target: DEFAULT_TARGET,
     fullyEvolvedOnly: false,
-    restricted: true,
-    subLegendary: true,
-    ultraBeast: true,
-    mythical: true,
     itemClause: true,
     uniqueAcrossBoxes: true,
     strictItems: false,
+    legendary: {
+      restricted: { ...LEGENDARY_DEFAULTS.restricted },
+      subLegendary: { ...LEGENDARY_DEFAULTS.subLegendary },
+      ultraBeast: { ...LEGENDARY_DEFAULTS.ultraBeast },
+      mythical: { ...LEGENDARY_DEFAULTS.mythical },
+    },
     gimmicks: {
       mega: { min: 0, max: 1 },
       z: { min: 0, max: 1 },
@@ -113,11 +134,14 @@ export function parseSettings(hash: string): Settings {
     target: clamp(number('t', DEFAULT_TARGET), 40, 70),
     fullyEvolvedOnly: flag('fe', false),
     // `lg=0` predates the split into four classes and turns off the three that are
-    // legendary; `my=0` was already just mythicals.
-    restricted: flag('rl', flag('lg', true)),
-    subLegendary: flag('sl', flag('lg', true)),
-    ultraBeast: flag('ub', flag('lg', true)),
-    mythical: flag('my', true),
+    // legendary; `my=0` was already just mythicals. A bare number parses as a
+    // maximum, so old `rl=0` still means "none".
+    legendary: {
+      restricted: parseRange(params.get('rl'), legendaryAllowed(params, 'lg', LEGENDARY_DEFAULTS.restricted), size),
+      subLegendary: parseRange(params.get('sl'), legendaryAllowed(params, 'lg', LEGENDARY_DEFAULTS.subLegendary), size),
+      ultraBeast: parseRange(params.get('ub'), legendaryAllowed(params, 'lg', LEGENDARY_DEFAULTS.ultraBeast), size),
+      mythical: parseRange(params.get('my'), LEGENDARY_DEFAULTS.mythical, size),
+    },
     itemClause: flag('ic', true),
     uniqueAcrossBoxes: flag('uq', true),
     strictItems: flag('si', false),
@@ -144,10 +168,16 @@ export function serializeSettings(settings: Settings): string {
   if (!settings.doubles) params.set('fmt', 's');
   if (settings.target !== DEFAULT_TARGET) params.set('t', String(settings.target));
   if (settings.fullyEvolvedOnly) params.set('fe', '1');
-  if (!settings.restricted) params.set('rl', '0');
-  if (!settings.subLegendary) params.set('sl', '0');
-  if (!settings.ultraBeast) params.set('ub', '0');
-  if (!settings.mythical) params.set('my', '0');
+  for (const [key, range, fallback] of [
+    ['rl', settings.legendary.restricted, LEGENDARY_DEFAULTS.restricted],
+    ['sl', settings.legendary.subLegendary, LEGENDARY_DEFAULTS.subLegendary],
+    ['ub', settings.legendary.ultraBeast, LEGENDARY_DEFAULTS.ultraBeast],
+    ['my', settings.legendary.mythical, LEGENDARY_DEFAULTS.mythical],
+  ] as const) {
+    if (range.min !== fallback.min || range.max !== fallback.max) {
+      params.set(key, `${range.min}:${range.max}`);
+    }
+  }
   if (!settings.itemClause) params.set('ic', '0');
   if (!settings.uniqueAcrossBoxes) params.set('uq', '0');
   if (settings.strictItems) params.set('si', '1');

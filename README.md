@@ -51,6 +51,7 @@ on screen — so a copied link reproduces exactly what you see.
 | Re-rolls per slot, e.g. slot 1 re-rolled 19 times | `r=1:19` | none |
 | Generations the pool draws from (`gs` omitted = all, nothing ticked = all) | `gs=79` | all (1–9) |
 | Items match the selected generations | `si=1` | off |
+| Legendary classes, as `min:max` (`rl` restricted, `sl` sub-legendary, `ub` Ultra Beast, `my` mythical) | `rl=1:2&my=0:0` | `0:1` each |
 | Gimmick allowances, as `min:max` (`mg` Mega, `mz` Z-Moves, `mx` Gmax, `mt` Tera, `gt` total) | `mg=1:1&gt=1:3` | `0:1` each, `0:6` total |
 
 So "two boxes of 10, one each" is `#b=2&n=10`, and "one 30-mon pool to draft from" is
@@ -113,8 +114,17 @@ attacks negative). Damaging moves are mostly 0 because base power already carrie
 value; a non-zero number means the move does something power cannot express. A test fails
 if any move or ability reachable from a learnset has no score.
 
-Items are still Owen's 70 Gen 6 entries, so later items (Booster Energy, Covert Cloak,
-Loaded Dice) never appear in a box — that pool needs the same authoring pass.
+Items total 250 curated entries: Owen's 70 Gen 6 ones, 19 modern ones authored in
+`items-extra.json` (Booster Energy, Covert Cloak, Loaded Dice), 93 Mega stones, 18
+Z-Crystals and 50 form items.
+
+Three kinds of item never come out of the shuffle. Stones and crystals are slotted by a
+plan; **form items** — plates, memories, masks, orbs — belong to a species that only
+exists while holding one. `Silvally-Bug`, `Arceus-Fire`, `Zacian-Crowned` and
+`Ogerpon-Wellspring` are drafted as that form and bring their item, so the type and the
+held item can never disagree. That is why `Silvally` and `Silvally-Bug @ Bug Memory` are
+two entries in the pool rather than one mon with a random item: handing a memory to a
+plain Silvally would silently change its type.
 
 ## Layout
 

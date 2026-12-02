@@ -66,13 +66,7 @@ let tagged = 0;
 for (const name of Object.keys(gen6.species)) {
   const mon = gen6Dex.species.get(name);
   const draftable =
-    mon &&
-    !mon.isNonstandard &&
-    !mon.battleOnly &&
-    mon.forme !== 'Gmax' &&
-    !/-Totem$/.test(name) &&
-    !mon.requiredItem &&
-    !mon.requiredItems?.length;
+    mon && !mon.isNonstandard && !mon.battleOnly && mon.forme !== 'Gmax' && !/-Totem$/.test(name);
   if (!draftable) {
     delete gen6.species[name];
     delete gen6.learnsets[name];
@@ -189,6 +183,15 @@ for (const item of Dex.items.all()) {
   items[item.name] = { gen: 7, tags: ['z'], zType: type };
 }
 
+// Items a form requires (plates, memories, masks) are never drawn at random — the
+// form brings them — but they still need a score or the set fails validation.
+for (const mon of Dex.species.all()) {
+  const required = mon.requiredItem ?? mon.requiredItems?.[0];
+  if (!required) continue;
+  if (scores.itemScores[required] === undefined) scores.itemScores[required] = 2;
+  if (!items[required]) items[required] = { gen: Dex.items.get(required)?.gen ?? 6, tags: ['form'] };
+}
+
 writeFileSync(path.join(outDir, 'items.json'), JSON.stringify(items));
 console.log(`wrote src/data/items.json (${Object.keys(items).length} curated items)`);
 writeFileSync(path.join(outDir, 'scoring.json'), JSON.stringify(scores));
@@ -276,7 +279,11 @@ for (const num of GENERATIONS) {
     // hands out random items, so the form and the item would contradict each
     // other. Rotom's appliances and the Calyrex fusions use key items, not held
     // ones, so they stay.
-    if (!isMega && (mon.requiredItem || mon.requiredItems?.length)) continue;
+    // A form that only exists while holding a particular item (Silvally's
+    // memories, Arceus' plates, Zacian-Crowned, Ogerpon's masks) is drafted as the
+    // form with that item, exactly like a Mega. `item` forces the held item, so the
+    // type and the item can never disagree.
+    const requiredItem = mon.requiredItem ?? mon.requiredItems?.[0];
 
     species[mon.name] = {
       num: mon.num,
@@ -291,6 +298,7 @@ for (const num of GENERATIONS) {
       gmax: isGmax || undefined,
       base: isMega || isGmax ? (mon.battleOnly ?? mon.changesFrom ?? mon.baseSpecies) : undefined,
       stone: stone || undefined,
+      item: requiredItem || undefined,
     };
 
     pending += 1;

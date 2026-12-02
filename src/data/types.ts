@@ -23,6 +23,8 @@ export interface SpeciesData {
   base?: string;
   /** The Mega stone the form requires. */
   stone?: string;
+  /** The held item this form requires (a plate, memory or mask). */
+  item?: string;
 }
 
 export interface MoveData {
@@ -107,8 +109,11 @@ export interface GimmickSettings {
 
 /** What one slot of a box is planned to carry. Decided before the slot is built,
  *  so a minimum is a guarantee rather than a hope. */
+export type LegendaryClass = 'restricted' | 'subLegendary' | 'ultraBeast' | 'mythical';
+
 export interface SlotPlan {
   form?: 'mega' | 'z' | 'gmax';
+  legend?: LegendaryClass;
   tera: boolean;
 }
 
@@ -132,11 +137,13 @@ export interface Settings {
   doubles: boolean;
   target: number;
   fullyEvolvedOnly: boolean;
-  /** Which legendary classes the pool may draw from. */
-  restricted: boolean;
-  subLegendary: boolean;
-  ultraBeast: boolean;
-  mythical: boolean;
+  /** How many of each legendary class a box carries; `max: 0` means none. */
+  legendary: {
+    restricted: GimmickRange;
+    subLegendary: GimmickRange;
+    ultraBeast: GimmickRange;
+    mythical: GimmickRange;
+  };
   /** Never hand the same item to two mons in one box. */
   itemClause: boolean;
   /** Keep the two boxes free of duplicate species. */

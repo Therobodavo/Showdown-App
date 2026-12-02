@@ -1,7 +1,15 @@
 import { useEffect, useState } from 'react';
 import { AVAILABLE_GENERATIONS, loadDataset } from './data/load.ts';
 import type { Dataset, DraftBox, DraftMon, GimmickRange, Settings } from './data/types.ts';
-import { MAX_SIZE, MIN_SIZE, parseSettings, serializeSettings, shareUrl } from './config.ts';
+import {
+  GIMMICK_DEFAULTS,
+  LEGENDARY_DEFAULTS,
+  MAX_SIZE,
+  MIN_SIZE,
+  parseSettings,
+  serializeSettings,
+  shareUrl,
+} from './config.ts';
 import { generate } from './scoring/engine.ts';
 import { challengeCommand, exportPaste, formatGeneration } from './scoring/format.ts';
 import { randomSeed } from './rng.ts';
@@ -159,16 +167,26 @@ function FiltersMenu({ settings, update }: {
   const [advanced, setAdvanced] = useState(false);
   // How far the filters have moved from their defaults, so the closed button says
   // something useful instead of always looking the same.
-  const defaults: Array<[boolean, boolean]> = [
+  const flags: Array<[boolean, boolean]> = [
     [settings.itemClause, true],
     [settings.uniqueAcrossBoxes, true],
     [settings.fullyEvolvedOnly, false],
-    [settings.restricted, true],
-    [settings.subLegendary, true],
-    [settings.ultraBeast, true],
-    [settings.mythical, true],
+    [settings.strictItems, false],
   ];
-  const changed = defaults.filter(([value, initial]) => value !== initial).length;
+  const ranges: Array<[GimmickRange, GimmickRange]> = [
+    [settings.legendary.restricted, LEGENDARY_DEFAULTS.restricted],
+    [settings.legendary.subLegendary, LEGENDARY_DEFAULTS.subLegendary],
+    [settings.legendary.ultraBeast, LEGENDARY_DEFAULTS.ultraBeast],
+    [settings.legendary.mythical, LEGENDARY_DEFAULTS.mythical],
+    [settings.gimmicks.mega, GIMMICK_DEFAULTS.mega],
+    [settings.gimmicks.z, GIMMICK_DEFAULTS.z],
+    [settings.gimmicks.gmax, GIMMICK_DEFAULTS.gmax],
+    [settings.gimmicks.tera, GIMMICK_DEFAULTS.tera],
+    [settings.gimmicks.total, GIMMICK_DEFAULTS.total],
+  ];
+  const changed =
+    flags.filter(([value, initial]) => value !== initial).length +
+    ranges.filter(([range, initial]) => range.min !== initial.min || range.max !== initial.max).length;
 
   return (
     <div className="group">
@@ -206,29 +224,33 @@ function FiltersMenu({ settings, update }: {
               />
 
               <p className="filter-section">Legendary classes</p>
-              <Toggle
+              <GimmickRow
                 label="Restricted legends"
                 hint="Box legends: Mewtwo, Rayquaza, Zacian, Koraidon"
-                checked={settings.restricted}
-                onChange={(restricted) => update({ restricted })}
+                range={settings.legendary.restricted}
+                advanced={advanced}
+                onChange={(restricted) => update({ legendary: { ...settings.legendary, restricted } })}
               />
-              <Toggle
+              <GimmickRow
                 label="Sub-legendaries"
                 hint="Lesser legends: the birds, the lake trio, Heatran, Landorus"
-                checked={settings.subLegendary}
-                onChange={(subLegendary) => update({ subLegendary })}
+                range={settings.legendary.subLegendary}
+                advanced={advanced}
+                onChange={(subLegendary) => update({ legendary: { ...settings.legendary, subLegendary } })}
               />
-              <Toggle
+              <GimmickRow
                 label="Ultra Beasts"
                 hint="Nihilego, Buzzwole, Xurkitree and the rest"
-                checked={settings.ultraBeast}
-                onChange={(ultraBeast) => update({ ultraBeast })}
+                range={settings.legendary.ultraBeast}
+                advanced={advanced}
+                onChange={(ultraBeast) => update({ legendary: { ...settings.legendary, ultraBeast } })}
               />
-              <Toggle
+              <GimmickRow
                 label="Mythicals"
                 hint="Event-only mons: Mew, Jirachi, Arceus, Zarude"
-                checked={settings.mythical}
-                onChange={(mythical) => update({ mythical })}
+                range={settings.legendary.mythical}
+                advanced={advanced}
+                onChange={(mythical) => update({ legendary: { ...settings.legendary, mythical } })}
               />
 
               <p className="filter-section">

@@ -16,7 +16,16 @@
 import { CONSTANTS } from './constants.ts';
 import { numResistances, numWeaknesses } from './typechart.ts';
 import { makeRng, type Rng } from '../rng.ts';
-import type { Dataset, DraftBox, DraftMon, GimmickRange, Settings, SlotPlan, SpeciesData } from '../data/types.ts';
+import type {
+  Dataset,
+  DraftBox,
+  DraftMon,
+  GimmickRange,
+  LegendaryClass,
+  Settings,
+  SlotPlan,
+  SpeciesData,
+} from '../data/types.ts';
 
 const NATURE_CHART: readonly (readonly string[])[] = [
   ['Hardy', 'Lonely', 'Adamant', 'Naughty', 'Brave'],
@@ -77,7 +86,9 @@ function buildItemList(dataset: Dataset, settings: Settings): string[] {
     // it. Off by default — most drafts would rather have the item.
     if (settings.strictItems && meta.gen > newest) return false;
     // Gimmick items need their form/move pairing, which doesn't exist yet.
-    if (meta.tags?.includes('mega') || meta.tags?.includes('z')) return false;
+    // Mega stones, Z-Crystals and form items (plates, memories) only ever arrive on
+    // the mon that needs them, so they never come out of the shuffle.
+    if (meta.tags?.some((tag) => tag === 'mega' || tag === 'z' || tag === 'form')) return false;
     return true;
   };
   const list: string[] = [];
@@ -120,9 +131,19 @@ function drawCrystal(args: SlotArgs, mon: SpeciesData): { name: string; type: st
 function planGimmicks(
   settings: Settings,
   rng: Rng,
-  available: { mega: boolean; z: boolean; gmax: boolean; tera: boolean },
+  available: {
+    mega: boolean;
+    z: boolean;
+    gmax: boolean;
+    tera: boolean;
+    restricted: boolean;
+    subLegendary: boolean;
+    ultraBeast: boolean;
+    mythical: boolean;
+  },
 ): SlotPlan[] {
   const { mega, z, gmax, tera, total } = settings.gimmicks;
+  const { legendary } = settings;
 
   // A range means "between min and max", so the count is drawn rather than filled
   // to the top — otherwise every box would carry the maximum of every gimmick.
@@ -140,6 +161,20 @@ function planGimmicks(
   for (const [tag, range, hasPool] of forms) {
     if (!hasPool) continue;
     for (let i = 0; i < roll(range); i += 1) entries.push({ form: tag, tera: false });
+  }
+
+  // Legendary classes are their own budget: a box can ask for one restricted
+  // legend and two mythicals whatever it does with gimmicks.
+  const legendEntries: LegendaryClass[] = [];
+  const legendRanges: Array<[LegendaryClass, GimmickRange]> = [
+    ['restricted', legendary.restricted],
+    ['subLegendary', legendary.subLegendary],
+    ['ultraBeast', legendary.ultraBeast],
+    ['mythical', legendary.mythical],
+  ];
+  for (const [cls, range] of legendRanges) {
+    if (!available[cls]) continue;
+    for (let i = 0; i < roll(range); i += 1) legendEntries.push(cls);
   }
   if (available.tera) {
     for (let i = 0; i < roll(tera); i += 1) entries.push({ tera: true });
@@ -165,6 +200,15 @@ function planGimmicks(
     if (entry.form) slot.form = entry.form;
     else slot.tera = true;
   });
+
+  // Legend slots prefer one without a gimmick form; stacking them would need a
+  // species that satisfies both (a Mega Mewtwo and nothing else).
+  for (const cls of legendEntries) {
+    const slot = plans.find((plan) => !plan.form && !plan.legend) ?? plans.find((plan) => !plan.legend);
+    if (!slot) break;
+    slot.legend = cls;
+  }
+
   return plans;
 }
 
@@ -193,10 +237,20 @@ function pickSpecies(args: SlotArgs): SpeciesPick | null {
   for (const species of Object.keys(dataset.species)) {
     const mon = dataset.species[species];
     if (settings.fullyEvolvedOnly && mon.hasEvos) continue;
-    if (!settings.restricted && mon.restricted) continue;
-    if (!settings.subLegendary && mon.subLegendary) continue;
-    if (!settings.ultraBeast && mon.ultraBeast) continue;
-    if (!settings.mythical && mon.mythical) continue;
+    // Legendaries are planned per slot like gimmicks, so a minimum is a guarantee
+    // and an unplanned slot never picks one by accident.
+    const legend = args.plan.legend;
+    if (legend === 'restricted') {
+      if (!mon.restricted) continue;
+    } else if (legend === 'subLegendary') {
+      if (!mon.subLegendary) continue;
+    } else if (legend === 'ultraBeast') {
+      if (!mon.ultraBeast) continue;
+    } else if (legend === 'mythical') {
+      if (!mon.mythical) continue;
+    } else if (mon.restricted || mon.subLegendary || mon.ultraBeast || mon.mythical) {
+      continue;
+    }
     // The slot's plan decides which kinds of mon can land here at all, so a
     // minimum is met by construction rather than by luck.
     const form = args.plan.form;
@@ -319,8 +373,10 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
     // drawn at random.
     let item: string;
     let crystal: { name: string; type: string } | null = null;
-    if (mon.stone) {
-      item = mon.stone;
+    if (mon.stone ?? mon.item) {
+      // A Mega brings its stone; an item-form (Silvally's memory, Arceus' plate)
+      // brings the item its type depends on.
+      item = (mon.stone ?? mon.item)!;
     } else if (args.plan.form === 'z') {
       crystal = drawCrystal(args, mon);
       if (!crystal) continue;
@@ -830,11 +886,16 @@ export function generateBox(
   const crystalList = buildCrystalList(dataset);
   // A plan can only ask for what the pool can supply: a Gen 6 box has no Gmax
   // formes, so those slots would burn attempts and shrink the box.
+  const allSpecies = Object.values(dataset.species);
   const available = {
-    mega: Object.values(dataset.species).some((mon) => mon.mega),
-    gmax: Object.values(dataset.species).some((mon) => mon.gmax),
+    mega: allSpecies.some((mon) => mon.mega),
+    gmax: allSpecies.some((mon) => mon.gmax),
     z: crystalList.length > 0,
     tera: true,
+    restricted: allSpecies.some((mon) => mon.restricted),
+    subLegendary: allSpecies.some((mon) => mon.subLegendary),
+    ultraBeast: allSpecies.some((mon) => mon.ultraBeast),
+    mythical: allSpecies.some((mon) => mon.mythical),
   };
   const plan = planGimmicks(
     settings,
@@ -856,9 +917,11 @@ export function generateBox(
       crystalList,
       plan: plan[slot] ?? { tera: false },
     };
-    // If the planned gimmick can't be built for this slot, fall back to a plain
-    // slot rather than leaving a hole in the box.
-    const mon = generateSlot(args) ?? (args.plan.form || args.plan.tera ? generateSlot({ ...args, plan: { tera: false } }) : null);
+    // If what the slot was planned to carry can't be built (no Gmax formes in this
+    // generation, every mythical already taken), fall back to a plain slot rather
+    // than leaving a hole in the box.
+    const planned = Boolean(args.plan.form || args.plan.tera || args.plan.legend);
+    const mon = generateSlot(args) ?? (planned ? generateSlot({ ...args, plan: { tera: false } }) : null);
     if (!mon) {
       consecutiveFailures += 1;
       continue;
