@@ -92,8 +92,8 @@ export interface Settings {
   /** How many times "generate" has been pressed on this seed. Part of the RNG
    *  derivation, so the same seed steps through the same series of boxes. */
   run: number;
-  /** Slots that have been re-rolled, in the order the re-rolls were asked for.
-   *  Replaying them reproduces the box without putting any Pokémon in the URL. */
+  /** How many times each slot has been re-rolled, indexed by slot. Replaying them
+   *  reproduces the box without putting any Pokémon in the URL. */
   rerolls: number[];
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import dataUrl from './data/gen6.json?url';
 import type { Dataset, DraftBox, DraftMon, Settings } from './data/types.ts';
 import { MAX_SIZE, MIN_SIZE, parseSettings, serializeSettings, shareUrl } from './config.ts';
@@ -209,24 +209,12 @@ export default function App() {
   }, [toast]);
 
   const [generated, setGenerated] = useState<{ settings: Settings; boxes: DraftBox[] } | null>(null);
-  const initialised = useRef(false);
-  // A link someone shared carries the whole box spec; a bare visit doesn't.
-  const initialHash = useRef(window.location.hash);
 
   const regenerate = (next: Settings) => {
     if (!dataset) return;
     setSettings(next);
     setGenerated({ settings: next, boxes: generate(next, dataset) });
   };
-
-  // Opening a shared link shows that box immediately. A plain visit shows
-  // nothing until generate is pressed.
-  useEffect(() => {
-    if (!dataset || initialised.current) return;
-    initialised.current = true;
-    if (initialHash.current.length <= 1) return;
-    setGenerated({ settings, boxes: generate(settings, dataset) });
-  }, [dataset, settings]);
 
   const dirty = generated !== null && serializeSettings(generated.settings) !== serializeSettings(settings);
 
@@ -238,11 +226,14 @@ export default function App() {
     if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
   }, [generated]);
 
-  // A re-roll is recorded as an operation, not as a Pokémon: replaying the list
+  // A re-roll is recorded as a count, not as a Pokémon: replaying the counts
   // against the seed-generated box reproduces it, so nothing ends up in the URL
   // that isn't a setting.
   const reroll = (slot: number) => {
-    regenerate({ ...settings, rerolls: [...settings.rerolls, slot] });
+    const rerolls = [...settings.rerolls];
+    while (rerolls.length <= slot) rerolls.push(0);
+    rerolls[slot] += 1;
+    regenerate({ ...settings, rerolls });
   };
 
   return (
@@ -368,8 +359,8 @@ export default function App() {
 
       {dataset && !generated && (
         <p className="empty">
-          Click <strong>generate</strong> to create a box. Set the shape above first — or open a shared link
-          to see the box it points at.
+          Click <strong>generate</strong> to create a box. Set the shape above first — or, if someone sent you a
+          link, press generate to build the box it points at.
         </p>
       )}
 

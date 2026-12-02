@@ -744,14 +744,16 @@ function applyRerolls(
   boxIndex: number,
   inheritedSpecies: ReadonlySet<string>,
 ): void {
-  settings.rerolls.forEach((slot, opIndex) => {
-    if (slot < 0 || slot >= box.mons.length) return;
-    const others = box.mons.filter((_, index) => index !== slot);
-    const excludeSpecies = new Set(inheritedSpecies);
-    for (const mon of others) excludeSpecies.add(mon.species);
-    const excludeItems = new Set(others.map((mon) => mon.item));
-    const replacement = rollSlot(settings, dataset, boxIndex, slot, opIndex, excludeSpecies, excludeItems);
-    if (replacement) box.mons[slot] = replacement;
+  settings.rerolls.forEach((count, slot) => {
+    if (slot >= box.mons.length) return;
+    for (let attempt = 1; attempt <= count; attempt += 1) {
+      const others = box.mons.filter((_, index) => index !== slot);
+      const excludeSpecies = new Set(inheritedSpecies);
+      for (const mon of others) excludeSpecies.add(mon.species);
+      const excludeItems = new Set(others.map((mon) => mon.item));
+      const replacement = rollSlot(settings, dataset, boxIndex, slot, attempt, excludeSpecies, excludeItems);
+      if (replacement) box.mons[slot] = replacement;
+    }
   });
 }
 

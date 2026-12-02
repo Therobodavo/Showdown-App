@@ -9,8 +9,8 @@ device.
 
 Open **https://therobodavo.github.io/Showdown-App/** — there is nothing to install.
 
-The page starts empty — nothing is generated until you ask for it (opening a shared link
-does show that box straight away).
+The page starts empty and never generates on its own — not even when you open a shared
+link. Press **generate** to build the box the link points at.
 
 1. Choose the shape you want: one shared box, or one box per player.
 2. Set how many Pokémon, format, target score.
@@ -48,7 +48,7 @@ on screen — so a copied link reproduces exactly what you see.
 | Unique items (item clause) | `ic=0` disables | on |
 | Unique species across boxes | `uq=0` disables | on |
 | Player names | `p1`, `p2` | empty |
-| Re-rolls, in the order they were asked for | `r=3,7,3` | none |
+| Re-rolls per slot, e.g. slot 1 re-rolled 19 times | `r=1:19` | none |
 
 So "two boxes of 10, one each" is `#b=2&n=10`, and "one 30-mon pool to draft from" is
 `#n=30`. Same generator, no code change.
@@ -114,9 +114,9 @@ original.
 
 ## Known gaps
 
-- Re-rolls are recorded as operations, not as Pokémon: `r=3,7` means "re-roll slot 3, then
-  slot 7". Each one draws a new mon against what the box already holds and rewrites just
-  that slot, so no other mon can change.
+- Re-rolls are recorded as counts, not as Pokémon: `r=1:19` means "slot 1 has been
+  re-rolled 19 times". Each one draws a new mon against what the box already holds and
+  rewrites just that slot, so no other mon can change.
 - The original's box-wide weather bias is deliberately gone: it never reset, so late picks
   drifted toward weather abusers, and it made every slot depend on the earlier ones.
 

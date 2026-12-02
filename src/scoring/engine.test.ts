@@ -97,10 +97,16 @@ test('every generated set is paste-shaped', () => {
   }
 });
 
+function rerolled(slots: number[]): number[] {
+  const counts = Array(base.size).fill(0);
+  for (const slot of slots) counts[slot] += 1;
+  return counts;
+}
+
 test('re-rolling a slot changes that mon and nothing else', () => {
   const before = generate(base, dataset)[0];
   for (let slot = 0; slot < base.size; slot += 1) {
-    const after = generate({ ...base, rerolls: [slot] }, dataset)[0];
+    const after = generate({ ...base, rerolls: rerolled([slot]) }, dataset)[0];
     assert.notDeepEqual(after.mons[slot], before.mons[slot], 'the re-rolled slot should change');
     for (let i = 0; i < base.size; i += 1) {
       if (i === slot) continue;
@@ -111,7 +117,7 @@ test('re-rolling a slot changes that mon and nothing else', () => {
 
 test('each re-roll avoids what the box already holds', () => {
   const before = generate(base, dataset)[0];
-  const after = generate({ ...base, rerolls: [2, 5, 2] }, dataset)[0];
+  const after = generate({ ...base, rerolls: rerolled([2, 5, 2]) }, dataset)[0];
   const species = after.mons.map((mon) => mon.species);
   const items = after.mons.map((mon) => mon.item);
   assert.equal(new Set(species).size, species.length);
@@ -124,7 +130,7 @@ test('each re-roll avoids what the box already holds', () => {
 });
 
 test('replaying the same settings reproduces a re-rolled box', () => {
-  const settings = { ...base, rerolls: [1, 4] };
+  const settings = { ...base, rerolls: rerolled([1, 4]) };
   assert.deepEqual(generate(settings, dataset), generate(settings, dataset));
 });
 
