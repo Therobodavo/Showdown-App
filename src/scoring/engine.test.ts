@@ -85,6 +85,29 @@ test('a different seed produces a different box', () => {
   assert.notEqual(signature(a), signature(b));
 });
 
+test('every move and ability the data can reach has a score', () => {
+  // A missing entry silently scores 0, which quietly removes status moves from
+  // the pool and ranks an ability as worthless. This is the guard against that.
+  const scoring = readJson<Dataset['scores']>('scoring.json');
+  const unscoredMoves = new Set<string>();
+  const unscoredAbilities = new Set<string>();
+
+  for (const gen of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+    const data = readJson<Dataset>(`gen${gen}.json`);
+    for (const learnset of Object.values(data.learnsets)) {
+      for (const move of learnset) if (!(move in scoring.moveScores)) unscoredMoves.add(move);
+    }
+    for (const mon of Object.values(data.species)) {
+      for (const ability of mon.abilities) {
+        if (ability && !(ability in scoring.abilityScores)) unscoredAbilities.add(ability);
+      }
+    }
+  }
+
+  assert.deepEqual([...unscoredMoves], []);
+  assert.deepEqual([...unscoredAbilities], []);
+});
+
 test('every generated set is paste-shaped', () => {
   const box = generateBox(base, dataset, 0);
   const paste = exportPaste(box);

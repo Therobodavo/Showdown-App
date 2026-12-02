@@ -99,16 +99,20 @@ asset so a visit only downloads the ones selected:
 | --- | --- | --- |
 | `src/data/gen6.json` | Owen's Lua dumps, one-off extraction (species ≤ 721, moves ≤ 621) | 850 KB / 107 KB gz |
 | `src/data/gen1-5.json`, `gen7-9.json` | `tools/build-gens.mjs` from `@pkmn/data` | 0.1–1.1 MB / 11–122 KB gz each |
-| `src/data/scoring.json` | ability/move/item scores taken from the Gen 6 extraction | 25 KB |
+| `src/data/scoring-extra.json` | **hand-authored**: scores for the 205 moves and 111 abilities added after Gen 6 | 12 KB |
+| `src/data/scoring.json` | the two merged: Owen's Gen 6 tables plus the extra scores | 32 KB |
 
 `typechart-fixture.json` is from the same Gen 6 extraction; `npm test` uses it to assert
 the TypeScript port matches the Lua's type maths for every pair.
 
-What the newer generations cost in quality: the scoring tables are Owen's, tuned for
-Gen 6. A move, ability or item introduced later has no score, so it scores 0 — damaging
-moves still rank by power, but new **status** moves and **items** are effectively skipped,
-and sets for new mons are weaker than Gen 6 ones. Fixing that means extending the tables,
-not changing the code.
+Scores for content added after Gen 6 were authored by hand in `scoring-extra.json`, on
+Owen's scale (setup 4–10, Protect clones 2, hazards 2–3, recovery 6, pivots 10, drawback
+attacks negative). Damaging moves are mostly 0 because base power already carries their
+value; a non-zero number means the move does something power cannot express. A test fails
+if any move or ability reachable from a learnset has no score.
+
+Items are still Owen's 70 Gen 6 entries, so later items (Booster Energy, Covert Cloak,
+Loaded Dice) never appear in a box — that pool needs the same authoring pass.
 
 ## Layout
 

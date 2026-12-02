@@ -18,10 +18,42 @@ const gens = new Generations(Dex);
 const GENERATIONS = [1, 2, 3, 4, 5, 7, 8, 9];
 
 // Scoring tables come from the Gen 6 dataset once, then are shared by every gen.
-const gen6Path = path.join(outDir, 'gen6.json');
-const gen6 = JSON.parse(readFileSync(gen6Path, 'utf8'));
-writeFileSync(path.join(outDir, 'scoring.json'), JSON.stringify(gen6.scores));
-console.log(`wrote src/data/scoring.json (${Object.keys(gen6.scores.moveScores).length} move scores)`);
+// scoring-extra.json is the hand-authored half: scores for everything introduced
+// after Gen 6, written to Owen's scale because it had no entry and scored 0.
+const gen6 = JSON.parse(readFileSync(path.join(outDir, 'gen6.json'), 'utf8'));
+const extra = JSON.parse(readFileSync(path.join(outDir, 'scoring-extra.json'), 'utf8'));
+
+function toSet(list) {
+  return Object.fromEntries((list ?? []).map((key) => [key, true]));
+}
+
+function mergeScores(base, more) {
+  const merged = { ...base };
+  merged.moveScores = { ...base.moveScores, ...more.moveScores };
+  merged.abilityScores = { ...base.abilityScores, ...more.abilityScores };
+  merged.abilityBoosts = { ...base.abilityBoosts, ...more.abilityBoosts };
+  for (const key of ['physicalSetup', 'specialSetup', 'defensiveSetup', 'fixedDamageMoves']) {
+    merged[key] = { ...base[key], ...toSet(more[key]) };
+  }
+  merged.redundantMoves = { ...base.redundantMoves };
+  for (const [category, list] of Object.entries(more.redundantMoves ?? {})) {
+    merged.redundantMoves[category] = { ...(base.redundantMoves[category] ?? {}), ...toSet(list) };
+  }
+  for (const key of ['weatherSetters', 'weatherBenefiters']) {
+    merged[key] = { ...base[key] };
+    for (const [weather, entries] of Object.entries(more[key] ?? {})) {
+      merged[key][weather] = { ...(base[key][weather] ?? {}), ...entries };
+    }
+  }
+  return merged;
+}
+
+const scores = mergeScores(gen6.scores, extra);
+writeFileSync(path.join(outDir, 'scoring.json'), JSON.stringify(scores));
+console.log(
+  `wrote src/data/scoring.json (${Object.keys(scores.moveScores).length} move scores, ` +
+    `${Object.keys(scores.abilityScores).length} ability scores)`,
+);
 
 function encode(value) {
   return JSON.stringify(value);
