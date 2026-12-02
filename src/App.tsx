@@ -11,7 +11,7 @@ import {
   serializeSettings,
   shareUrl,
 } from './config.ts';
-import { boxLabel, generate, reroll } from './scoring/engine.ts';
+import { generate, reroll } from './scoring/engine.ts';
 import { parsePaste } from './import.ts';
 import { challengeCommand, exportPaste, formatGeneration } from './scoring/format.ts';
 import { decodeBoxes } from './share.ts';
@@ -53,11 +53,14 @@ function useDataset(gens: number[]) {
 function CopyButton({
   text,
   label,
+  buttonLabel,
   onCopied,
   disabled = false,
 }: {
   text: string;
   label: string;
+  /** Button text, when "Copy <label>" reads badly. The toast still uses `label`. */
+  buttonLabel?: string;
   onCopied: (msg: string) => void;
   disabled?: boolean;
 }) {
@@ -76,7 +79,7 @@ function CopyButton({
         }
       }}
     >
-      Copy {label}
+      {buttonLabel ?? `Copy ${label}`}
     </button>
   );
 }
@@ -403,11 +406,12 @@ function MonCard({ mon, slot, onReroll }: { mon: DraftMon; slot: number; onRerol
   );
 }
 
-function BoxPanel({ box, settings, onCopied, onReroll }: {
+function BoxPanel({ box, settings, onCopied, onReroll, onImport }: {
   box: DraftBox;
   settings: Settings;
   onCopied: (msg: string) => void;
   onReroll: (slot: number) => void;
+  onImport: () => void;
 }) {
   // Hidden until asked for, and genuinely unmounted while hidden: a box you
   // generated for the other player shouldn't be readable in the page source.
@@ -423,6 +427,11 @@ function BoxPanel({ box, settings, onCopied, onReroll }: {
           {visible ? 'Hide' : 'Show'}
         </button>
         <div className="actions">
+          {/* Importing belongs to one box, not the page: a two-box draft needs
+              each player's team pasted into its own box. */}
+          <button type="button" className="ghost" onClick={onImport}>
+            Import team
+          </button>
           <CopyButton text={exportPaste(box, formatGeneration(settings))} label="team" onCopied={onCopied} />
         </div>
       </header>
@@ -463,7 +472,7 @@ export default function App() {
   const { dataset, error } = useDataset(settings.gens);
   const [toast, setToast] = useState<string | null>(null);
   const [payload, setPayload] = useState<string | null>(shared);
-  const [importOpen, setImportOpen] = useState(false);
+  const [importTarget, setImportTarget] = useState<number | null>(null);
   const [importText, setImportText] = useState('');
 
   const update = (patch: Partial<Settings>) => setSettings((current) => ({ ...current, ...patch }));
@@ -525,22 +534,31 @@ export default function App() {
 
   // The import is the fallback for a box too big for a link: it reads the same
   // text the Copy team button writes, so a 60-mon draft can travel as a paste.
+  // It fills the box it was opened from and leaves the other one alone, so the
+  // two sides of a two-box draft can be pasted in separately.
   const runImport = () => {
-    if (!dataset) return;
-    const { boxes, notes } = parsePaste(importText, dataset, settings);
-    if (boxes.length === 0) {
+    if (!dataset || !generated || importTarget === null) return;
+    const { boxes, notes } = parsePaste(importText, dataset, generated.settings);
+    const imported = boxes[0];
+    if (!imported || imported.mons.length === 0) {
       setToast('Nothing imported — no sets could be read');
       return;
     }
-    const label = settings.boxes === 2 && boxes.length === 1 ? 'Imported team' : boxLabel(settings, 0);
+    const target = importTarget;
     setPayload(null);
-    setGenerated({ settings, boxes: boxes.map((box) => ({ ...box, label })) });
-    setImportOpen(false);
+    setGenerated({
+      ...generated,
+      boxes: generated.boxes.map((box, index) =>
+        index === target ? { ...box, mons: imported.mons, rejected: [] } : box,
+      ),
+    });
+    setImportTarget(null);
     setImportText('');
+    const count = imported.mons.length;
     setToast(
       notes.length > 0
-        ? `Imported ${boxes[0].mons.length} sets (${notes.length} note${notes.length === 1 ? '' : 's'})`
-        : `Imported ${boxes[0].mons.length} sets`,
+        ? `Imported ${count} set${count === 1 ? '' : 's'} (${notes.length} note${notes.length === 1 ? '' : 's'})`
+        : `Imported ${count} set${count === 1 ? '' : 's'} into ${generated.boxes[target].label}`,
     );
   };
 
@@ -559,7 +577,7 @@ export default function App() {
             title={dirty ? 'Settings changed since this box was generated' : undefined}
             onClick={regenerate}
           >
-            generate
+            Generate
             {dirty && <span className="dot" aria-hidden="true" />}
           </button>
           {/* Shares the box on screen. The link carries the box itself, so the
@@ -567,13 +585,11 @@ export default function App() {
               re-roll from there can match it. */}
           <CopyButton
             text={generated && dataset ? shareUrl(generated.settings, generated.boxes, dataset) : ''}
-            label="share this box"
+            label="share link"
+            buttonLabel="Share Link"
             onCopied={setToast}
             disabled={!generated}
           />
-          <button type="button" className="ghost" disabled={!dataset} onClick={() => setImportOpen(true)}>
-            import team
-          </button>
         </div>
       </header>
 
@@ -648,20 +664,21 @@ export default function App() {
 
       {dataset && !generated && (
         <p className="empty">
-          Click <strong>generate</strong> to create a box. Set the shape above first — or, if someone sent you a
-          link, press generate to build the box it points at.
+          Click <strong>Generate</strong> to create a box. Set the shape above first — or, if someone sent you a
+          link, press Generate to build the box it points at.
         </p>
       )}
 
       {/* Each box is rendered with the settings it was generated from, so the
           challenge string always matches what is on screen. */}
-      {generated?.boxes.map((box) => (
+      {generated?.boxes.map((box, index) => (
         <BoxPanel
-          key={box.label}
+          key={index}
           box={box}
           settings={generated.settings}
           onCopied={setToast}
           onReroll={rerollSlot}
+          onImport={() => setImportTarget(index)}
         />
       ))}
 
@@ -674,14 +691,14 @@ export default function App() {
         </p>
       </footer>
 
-      {importOpen && (
+      {importTarget !== null && generated && (
         <div className="modal" role="dialog" aria-label="Import a team">
           <div className="modal-body">
-            <h2>Import a team</h2>
+            <h2>Import into {generated.boxes[importTarget]?.label ?? 'this box'}</h2>
             <p className="hint">
-              Paste Showdown team text — the same text the Copy team button writes. Imported sets keep
-              their species, item, ability, nature, EVs and moves; they are not scored, because scoring
-              happens while a box is built.
+              Paste Showdown team text — the same text the Copy team button writes. It replaces the
+              contents of this box and leaves the other one alone. Imported sets keep their species,
+              item, ability, nature, EVs and moves, and are scored the same way as a generated set.
             </p>
             <textarea
               value={importText}
@@ -690,7 +707,14 @@ export default function App() {
               spellCheck={false}
             />
             <div className="modal-actions">
-              <button type="button" className="ghost" onClick={() => setImportOpen(false)}>
+              <button
+                type="button"
+                className="ghost"
+                onClick={() => {
+                  setImportTarget(null);
+                  setImportText('');
+                }}
+              >
                 cancel
               </button>
               <button type="button" className="primary" disabled={!importText.trim()} onClick={runImport}>

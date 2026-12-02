@@ -18,12 +18,14 @@ it carries straight away.
 
 1. Choose the shape you want: one shared box, or one box per player.
 2. Set how many Pokémon, format, target score.
-3. Press **generate**. Every press is a fresh roll — there is no seed to keep in step.
-4. Press **share this box** and send that link. Whoever opens it sees those exact Pokémon.
+3. Press **Generate**. Every press is a fresh roll — there is no seed to keep in step.
+4. Press **Share Link** and send that link. Whoever opens it sees those exact Pokémon.
    Anything either of you generates or re-rolls from there is its own random draw.
 
-**Import team** reads a pasted Showdown team back into a box, marked **imported** in the
-box header. It is the fallback for a draft too big for a link. Imported sets keep
+**Import team** sits in each box header, left of **Copy team**, and reads a pasted
+Showdown team back into *that* box — so a two-box draft can have each side pasted in
+separately, and the other box is left untouched. The box is marked **imported** in its
+header. It is the fallback for a draft too big for a link. Imported sets keep
 species, item, ability, nature, EVs and moves, and are scored after the fact by
 `src/scoring/score.ts` — the same arithmetic the generator uses, applied to moves that
 were already chosen.
