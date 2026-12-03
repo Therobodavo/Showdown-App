@@ -631,6 +631,21 @@ test('the paste level matches the ladder the format names', () => {
   assert.match(exportPaste(box, ou.gen, ou.level), /^Level: 100$/m);
 });
 
+test('a Gen 1 pool builds a full box without held items', () => {
+  // RBY has no held items, so its item pool is empty. That used to fail every
+  // set's item check: the box came back empty after ~50s of futile attempts.
+  const ds = {
+    ...readJson<Dataset>('gen1.json'),
+    items: readJson<Record<string, { gen: number }>>('items.json'),
+    scores: readJson<Dataset['scores']>('scoring.json'),
+  };
+  const [box] = generate({ ...base, size: 6, gens: [1], doubles: false }, ds, 'gen1-box');
+  assert.equal(box.mons.length, 6);
+  for (const mon of box.mons) assert.equal(mon.item, '', `${mon.species} should hold nothing in Gen 1`);
+  // The paste omits the item line instead of printing a bare "@".
+  assert.ok(!exportPaste(box, 1, 100).includes(' @ '));
+});
+
 test('a generation with no doubles ladder falls back to singles', () => {
   const format = showdownFormat({ ...base, gens: [1], doubles: true });
   assert.equal(format.gen, 1);

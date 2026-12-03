@@ -104,6 +104,9 @@ function buildItemList(dataset: Dataset, settings: Settings): string[] {
 
 function drawItem(args: SlotArgs, mon: SpeciesData): string {
   const { settings, rng, itemList, usedItems } = args;
+  // Gen 1 has no held items at all, so its pool has an empty item list. Return a
+  // bare set rather than drawing off the end and failing every attempt.
+  if (itemList.length === 0) return '';
   // One draw, then walk forward to the first item that is allowed. Re-drawing
   // would consume a variable number of random numbers, and any change in that
   // count would shift every later slot's stream.
@@ -874,7 +877,8 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
       continue;
     }
 
-    const itemOk = !(itemScore === 0 && ability !== 'Klutz' && !itemTookEffect);
+    // A bare set is only a failure when an item was on offer; Gen 1 hands out none.
+    const itemOk = item === '' || !(itemScore === 0 && ability !== 'Klutz' && !itemTookEffect);
 
     if (target * 0.9 <= totalScore && totalScore <= target * 1.1 && itemOk && moveSanity) {
       return {
@@ -982,7 +986,7 @@ export function generateBox(
     consecutiveFailures = 0;
     mons.push(mon);
     usedSpecies.add(familyOf(dataset, mon.species));
-    if (settings.itemClause) usedItems.add(mon.item);
+    if (settings.itemClause && mon.item) usedItems.add(mon.item);
   }
 
   return {
