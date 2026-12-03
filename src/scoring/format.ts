@@ -1,6 +1,6 @@
 // Showdown export + challenge string. Nothing here talks to Showdown; it produces
 // text the player pastes, which is the only integration the site can honestly do.
-import type { DraftBox, Settings } from '../data/types.ts';
+import type { DraftBox, GimmickRange, LegendaryClass, Settings } from '../data/types.ts';
 import { STAT_NAMES } from '../data/types.ts';
 import formats from '../data/formats.json' with { type: 'json' };
 
@@ -35,6 +35,41 @@ export function exportPaste(box: DraftBox, formatGen = 6, level = 100): string {
   return box.mons.map((mon) => exportMon(mon, formatGen, level)).join('\n\n');
 }
 
+/** What a ladder forces or forbids in the settings bar. Mirrored from the same
+ *  rule table `clampSettings` reads, so a locked control and the generator can't
+ *  disagree; the test suite keeps the two readings identical. */
+export interface FormatLocks {
+  /** Legendary classes this ladder bans outright. */
+  banned: LegendaryClass[];
+  /** A class's maximum, where the ladder caps it (VGC: two Restricted Legendaries). */
+  caps: Partial<Record<LegendaryClass, number>>;
+  /** The ladder has its own Item Clause, so the switch can't be turned off. */
+  itemClause: boolean;
+}
+
+export const LEGENDARY_CLASSES: readonly LegendaryClass[] = [
+  'restricted',
+  'subLegendary',
+  'ultraBeast',
+  'mythical',
+];
+
+/** Turn off what the ladder forbids and cap what it limits. Shared by the
+ *  settings bar (so the control shows the real value) and `legal.ts` (so the box
+ *  can't be generated from a request the ladder would reject). */
+export function clampToLocks(settings: Settings, locks: FormatLocks): Settings {
+  const cap = (range: GimmickRange, max: number): GimmickRange => ({
+    min: Math.min(range.min, max),
+    max: Math.min(range.max, max),
+  });
+  const legendary = { ...settings.legendary };
+  for (const cls of LEGENDARY_CLASSES) {
+    const max = locks.banned.includes(cls) ? 0 : Math.min(settings.size, locks.caps[cls] ?? settings.size);
+    legendary[cls] = cap(legendary[cls], max);
+  }
+  return { ...settings, itemClause: settings.itemClause || locks.itemClause, legendary };
+}
+
 /** A real Showdown ladder. `gen` is both the format's generation and the pool's. */
 export interface ShowdownFormat {
   /** Stable key for the picker and the challenge; the URL only needs `gs`/`fmt`. */
@@ -49,6 +84,8 @@ export interface ShowdownFormat {
   /** This ladder's sets score below the tuned target band, so the band is not
    *  applied there. Listed in `SCORE_EXEMPT_FORMATS`. */
   forceSkipScore: boolean;
+  /** Settings this ladder fixes. The UI locks them to these values. */
+  locks: FormatLocks;
 }
 
 /** Every ladder the picker offers, built from `@pkmn/sim`'s pinned Showdown
@@ -64,8 +101,29 @@ export interface ShowdownFormat {
  */
 const SCORE_EXEMPT_FORMATS = new Set(['gen2zu']);
 
+const LEGENDARY_CLASS = new Set<string>(LEGENDARY_CLASSES);
+
+/** `formats.json` stores the locks as plain strings and numbers; narrow them back
+ *  to the classes and caps the code works with. */
+function locksOf(raw: {
+  banned: string[];
+  caps: Record<string, number | undefined>;
+  itemClause: boolean;
+}): FormatLocks {
+  const caps: Partial<Record<LegendaryClass, number>> = {};
+  for (const [cls, max] of Object.entries(raw.caps)) {
+    if (max !== undefined && LEGENDARY_CLASS.has(cls)) caps[cls as LegendaryClass] = max;
+  }
+  return {
+    banned: raw.banned.filter((cls): cls is LegendaryClass => LEGENDARY_CLASS.has(cls)),
+    caps,
+    itemClause: raw.itemClause,
+  };
+}
+
 export const SHOWDOWN_FORMATS: ShowdownFormat[] = formats.map((format) => ({
   ...format,
+  locks: locksOf(format.locks),
   forceSkipScore: SCORE_EXEMPT_FORMATS.has(format.id),
 }));
 

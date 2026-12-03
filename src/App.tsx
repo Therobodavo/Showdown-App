@@ -18,6 +18,7 @@ import {
   SHOWDOWN_FORMATS,
   challengeCommand,
   exportPaste,
+  clampToLocks,
   formatsForGen,
   scoreSkipped,
   showdownFormat,
@@ -92,15 +93,22 @@ function CopyButton({
   );
 }
 
-function Toggle({ label, hint, checked, onChange }: {
+function Toggle({ label, hint, checked, disabled = false, onChange }: {
   label: string;
   hint?: string;
   checked: boolean;
   onChange: (value: boolean) => void;
+  /** Locked to the value this ladder requires; the box can't ask otherwise. */
+  disabled?: boolean;
 }) {
   return (
     <label className="toggle" title={hint}>
-      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
       <span>{label}</span>
     </label>
   );
@@ -134,11 +142,13 @@ function FormatPicker({ settings, onChange }: {
   );
 }
 
-function GimmickRow({ label, hint, range, advanced, onChange }: {
+function GimmickRow({ label, hint, range, advanced, locked, onChange }: {
   label: string;
   hint: string;
   range: GimmickRange;
   advanced: boolean;
+  /** Set when the ladder fixes this setting: `banned` locks it off, `max` caps it. */
+  locked?: { banned: boolean; max?: number };
   onChange: (range: GimmickRange) => void;
 }) {
   const enabled = range.max > 0;
@@ -146,13 +156,16 @@ function GimmickRow({ label, hint, range, advanced, onChange }: {
     <div className="gimmick-row">
       <Toggle
         label={label}
-        hint={hint}
+        hint={locked?.banned ? `${hint} — banned in this format` : hint}
+        disabled={locked?.banned}
         checked={enabled}
         onChange={(on) =>
           onChange(on ? { min: Math.min(range.min, 1), max: Math.max(range.max, 1) } : { min: 0, max: 0 })
         }
       />
-      {advanced ? (
+      {locked?.banned ? (
+        <span className="range-hint">banned here</span>
+      ) : advanced ? (
         <span className="range-inputs">
           <NumberField
             value={range.min}
@@ -164,7 +177,7 @@ function GimmickRow({ label, hint, range, advanced, onChange }: {
           <NumberField
             value={range.max}
             min={0}
-            max={12}
+            max={locked?.max ?? 12}
             onChange={(max) => onChange({ max, min: Math.min(range.min, max) })}
           />
         </span>
@@ -181,6 +194,9 @@ function FiltersMenu({ settings, update }: {
 }) {
   const [open, setOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
+  const format = showdownFormat(settings);
+  const locks = format.locks;
+  const hasLocks = locks.banned.length > 0 || Object.keys(locks.caps).length > 0 || locks.itemClause;
   // How far the filters have moved from their defaults, so the closed button says
   // something useful instead of always looking the same.
   const flags: Array<[boolean, boolean]> = [
@@ -215,6 +231,7 @@ function FiltersMenu({ settings, update }: {
           <>
             <div className="dropdown-backdrop" onClick={() => setOpen(false)} />
             <div className="dropdown-menu filters">
+              {hasLocks && <p className="dropdown-hint">{format.name} fixes the locked settings.</p>}
               {/* One switch for the whole panel: it reveals ranges on both the
                   legendary classes below it and the gimmicks further down, so it
                   belongs above both of them rather than tucked into one section. */}
@@ -232,6 +249,7 @@ function FiltersMenu({ settings, update }: {
                 label="Unique items"
                 hint="Never give two mons in a box the same item (lets the ruleset keep Item Clause)"
                 checked={settings.itemClause}
+                disabled={locks.itemClause}
                 onChange={(itemClause) => update({ itemClause })}
               />
               <Toggle
@@ -255,6 +273,7 @@ function FiltersMenu({ settings, update }: {
                 label="Restricted legends"
                 hint="Box legends: Mewtwo, Rayquaza, Zacian, Koraidon"
                 range={settings.legendary.restricted}
+                locked={{ banned: locks.banned.includes('restricted'), max: locks.caps.restricted }}
                 advanced={advanced}
                 onChange={(restricted) => update({ legendary: { ...settings.legendary, restricted } })}
               />
@@ -262,6 +281,7 @@ function FiltersMenu({ settings, update }: {
                 label="Sub-legendaries"
                 hint="Lesser legends: the birds, the lake trio, Heatran, Landorus"
                 range={settings.legendary.subLegendary}
+                locked={{ banned: locks.banned.includes('subLegendary'), max: locks.caps.subLegendary }}
                 advanced={advanced}
                 onChange={(subLegendary) => update({ legendary: { ...settings.legendary, subLegendary } })}
               />
@@ -269,6 +289,7 @@ function FiltersMenu({ settings, update }: {
                 label="Ultra Beasts"
                 hint="Nihilego, Buzzwole, Xurkitree and the rest"
                 range={settings.legendary.ultraBeast}
+                locked={{ banned: locks.banned.includes('ultraBeast'), max: locks.caps.ultraBeast }}
                 advanced={advanced}
                 onChange={(ultraBeast) => update({ legendary: { ...settings.legendary, ultraBeast } })}
               />
@@ -276,6 +297,7 @@ function FiltersMenu({ settings, update }: {
                 label="Mythicals"
                 hint="Event-only mons: Mew, Jirachi, Arceus, Zarude"
                 range={settings.legendary.mythical}
+                locked={{ banned: locks.banned.includes('mythical'), max: locks.caps.mythical }}
                 advanced={advanced}
                 onChange={(mythical) => update({ legendary: { ...settings.legendary, mythical } })}
               />
@@ -727,7 +749,14 @@ export default function App() {
           <span className="group-label">Format</span>
           <FormatPicker
             settings={settings}
-            onChange={(format) => update({ formatId: format.id, gens: [format.gen], doubles: format.doubles })}
+            onChange={(format) =>
+              update(
+                clampToLocks(
+                  { ...settings, formatId: format.id, gens: [format.gen], doubles: format.doubles },
+                  format.locks,
+                ),
+              )
+            }
           />
         </div>
 

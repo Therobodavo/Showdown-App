@@ -83,8 +83,10 @@ tiers, species, abilities, items and moves out of the draw, and every set is the
 with Showdown's `TeamValidator` on the exact paste the Copy button writes. A set it
 rejects is re-drawn once or twice; anything still wrong replaces the box with Showdown's
 own explanation instead of a partial box. That also means settings can't fight the
-format: a ladder that bans mythicals turns the mythical setting off, and a ladder that
-caps Restricted Legendaries caps the box.
+format: a control the ladder requires is locked to the value it allows, so a banned
+mythical shows as off and a Restricted Legendary cap of two is what the field offers.
+Only requirements lock — a ladder that merely permits something leaves that setting
+alone.
 
 Pressing **generate** the first time downloads the validator (a separate ~1.0 MB gzipped
 chunk, cached after that); the page itself stays at ~66 KB of JavaScript plus the one

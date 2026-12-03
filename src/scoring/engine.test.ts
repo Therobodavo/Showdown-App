@@ -6,7 +6,7 @@ import { generate, generateBox, reroll } from './engine.ts';
 import { Dex } from '@pkmn/sim';
 import { challengeCommand, exportPaste, scoreSkipped, showdownFormat, SHOWDOWN_FORMATS } from './format.ts';
 import { parseSettings, serializeSettings } from '../config.ts';
-import { clampSettings, formatRules, generateLegal } from './legal.ts';
+import { clampSettings, formatRules, generateLegal, locksFromRules } from './legal.ts';
 import { decodeBoxes, encodeBoxes } from '../share.ts';
 import { parsePaste } from '../import.ts';
 import { scoreSet } from './score.ts';
@@ -769,6 +769,33 @@ test('the ladder the picker chose is kept, not just its generation', () => {
   const restored = parseSettings(`#${serializeSettings({ ...base, formatId: 'gen9uu', gens: [9], doubles: false })}`);
   assert.equal(restored.formatId, 'gen9uu');
   assert.equal(restored.doubles, false);
+});
+
+test('the built locks match the live rule table, so the bar cannot lie', () => {
+  for (const format of SHOWDOWN_FORMATS) {
+    const live = locksFromRules(formatRules(format.id));
+    assert.deepEqual(
+      { ...live, banned: [...live.banned].sort() },
+      { ...format.locks, banned: [...format.locks.banned].sort() },
+      format.id,
+    );
+  }
+});
+
+test('a ladder that requires a setting shows and locks it, not the stale request', () => {
+  // VGC 2016 bans mythicals, caps Restricted Legendaries at two and keeps its own
+  // Item Clause. A link asking for more opens with the required values instead.
+  const vgc = parseSettings('#f=gen6vgc2016&my=1:2&rl=0:5&ic=0');
+  assert.deepEqual(vgc.legendary.mythical, { min: 0, max: 0 });
+  assert.deepEqual(vgc.legendary.restricted, { min: 0, max: 2 });
+  assert.equal(vgc.itemClause, true);
+
+  // A ladder that only *allows* a class does not touch the request: unrestricted
+  // choices stay unlocked.
+  const open = parseSettings('#f=gen9doublesou&my=1:2&rl=0:5');
+  assert.deepEqual(open.legendary.mythical, { min: 1, max: 2 });
+  assert.deepEqual(open.legendary.restricted, { min: 0, max: 5 });
+  assert.deepEqual(open.gimmicks.mega, { min: 0, max: 0 });
 });
 
 test('a low-ceiling ladder is score-exempt, and the switch works everywhere', () => {

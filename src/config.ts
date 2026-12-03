@@ -2,7 +2,7 @@
 // here, the other player cannot reproduce the box.
 import type { Dataset, DraftBox, GimmickRange, Settings } from './data/types.ts';
 import { encodeBoxes } from './share.ts';
-import { impliedFormat, showdownFormat } from './scoring/format.ts';
+import { clampToLocks, impliedFormat, showdownFormat } from './scoring/format.ts';
 
 export const DEFAULT_SIZE = 10;
 /** Newest generation, so the default box and the default challenge describe the
@@ -164,7 +164,12 @@ export function parseSettings(hash: string): Settings {
  *  resolved, so a generated box and its challenge can never disagree. */
 export function normalizeSettings(settings: Settings): Settings {
   const format = showdownFormat(settings);
-  return { ...settings, formatId: format.id, gens: [format.gen], doubles: format.doubles };
+  // Show what the ladder requires rather than a stale request: a link asking for
+  // two mythicals in VGC opens with them off, and the control shows zero.
+  return clampToLocks(
+    { ...settings, formatId: format.id, gens: [format.gen], doubles: format.doubles },
+    format.locks,
+  );
 }
 
 /** Only non-default values are written, so short links stay short. */

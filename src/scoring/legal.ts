@@ -6,9 +6,9 @@
 // only shown if every set in it passes `validateSet`, and when one doesn't the
 // player sees Showdown's own wording for why.
 import { Dex, TeamValidator, Teams } from '@pkmn/sim';
-import type { Dataset, DraftBox, Settings, SpeciesData } from '../data/types.ts';
+import type { Dataset, DraftBox, LegendaryClass, Settings, SpeciesData } from '../data/types.ts';
 import { generate, reroll, type LegalityFilter } from './engine.ts';
-import { exportMon, type ShowdownFormat } from './format.ts';
+import { clampToLocks, exportMon, type FormatLocks, type ShowdownFormat } from './format.ts';
 
 /** Everything the generator needs to avoid offering an illegal pick. */
 export interface FormatRules {
@@ -110,28 +110,29 @@ export function legalityFilter(rules: FormatRules, doubles: boolean): LegalityFi
 /** Settings the ladder simply doesn't allow are turned off rather than left to
  *  fail generation: a VGC box can't ask for mythicals, and a "Limit Two Restricted"
  *  ladder can't hand out three. */
+/** The locks `formats.json` carries, read from the live rule table instead. The
+ *  built copy is what the settings bar can use without loading the validator; a
+ *  test keeps the two readings in step. */
+export function locksFromRules(rules: FormatRules): FormatLocks {
+  const tags: Array<[LegendaryClass, string]> = [
+    ['restricted', 'restrictedlegendary'],
+    ['subLegendary', 'sublegendary'],
+    ['ultraBeast', 'ultrabeast'],
+    ['mythical', 'mythical'],
+  ];
+  const banned = tags
+    .filter(([, tag]) => rules.bannedTags.has(tag) && !rules.allowedTags.has(tag))
+    .map(([cls]) => cls);
+  const caps: Partial<Record<LegendaryClass, number>> = {};
+  if (!banned.includes('restricted') && rules.maxRestricted !== null) caps.restricted = rules.maxRestricted;
+  return { banned, caps, itemClause: rules.itemClauseRequired };
+}
+
+/** Settings the ladder simply doesn't allow are turned off rather than left to
+ *  fail generation: a VGC box can't ask for mythicals, and a "Limit Two Restricted"
+ *  ladder can't hand out three. */
 export function clampSettings(settings: Settings, rules: FormatRules): Settings {
-  const allow = (tag: string): boolean => !rules.bannedTags.has(tag) || rules.allowedTags.has(tag);
-  const cap = (range: { min: number; max: number }, max: number): { min: number; max: number } => ({
-    min: Math.min(range.min, max),
-    max: Math.min(range.max, max),
-  });
-
-  const restrictedMax = allow('restrictedlegendary')
-    ? Math.min(settings.size, rules.maxRestricted ?? settings.size)
-    : 0;
-  const mythicalMax = allow('mythical') ? settings.size : 0;
-
-  return {
-    ...settings,
-    // The ladder's own item clause can't be switched off by a setting.
-    itemClause: settings.itemClause || rules.itemClauseRequired,
-    legendary: {
-      ...settings.legendary,
-      restricted: cap(settings.legendary.restricted, restrictedMax),
-      mythical: cap(settings.legendary.mythical, mythicalMax),
-    },
-  };
+  return clampToLocks(settings, locksFromRules(rules));
 }
 
 /** Showdown's complaints about one set, and which slot they belong to. */
