@@ -150,13 +150,11 @@ export interface Settings {
   itemClause: boolean;
   /** Keep the two boxes free of duplicate species. */
   uniqueAcrossBoxes: boolean;
-  /** Only hand out items that exist in the selected generations. Off by default,
-   *  because a rental-box draft is more fun with the good item available. */
-  strictItems: boolean;
   /** How many of each gimmick a box may/must carry. `max: 0` turns it off. */
   gimmicks: GimmickSettings;
   labels: [string, string];
-  /** Which generations the pool may draw from. */
+  /** The format's generation, which is also the pool's: one generation, because a
+   *  Showdown challenge can only name one dex. */
   gens: number[];
 }
 

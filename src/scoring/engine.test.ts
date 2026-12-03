@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import type { Dataset, Settings } from '../data/types.ts';
 import { generate, generateBox, reroll } from './engine.ts';
-import { exportPaste } from './format.ts';
+import { challengeCommand, exportPaste, showdownFormat } from './format.ts';
 import { decodeBoxes, encodeBoxes } from '../share.ts';
 import { parsePaste } from '../import.ts';
 import { scoreSet } from './score.ts';
@@ -35,7 +35,6 @@ const base: Settings = {
   },
   itemClause: true,
   uniqueAcrossBoxes: true,
-  strictItems: false,
   gimmicks: {
     mega: { min: 0, max: 1 },
     z: { min: 0, max: 1 },
@@ -400,7 +399,7 @@ test('a pool never hands out an item from a newer generation', () => {
   // Gen 6 box, which is a separate rule from the item pool's own gating.
   const noGimmicks = { mega: { min: 0, max: 0 }, z: { min: 0, max: 0 }, gmax: { min: 0, max: 0 }, tera: { min: 0, max: 0 }, total: { min: 0, max: 0 } };
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const box = generateBox({ ...base, gens: [6], strictItems: true, gimmicks: noGimmicks }, withItems, 0);
+    const box = generateBox({ ...base, gens: [6], gimmicks: noGimmicks }, withItems, 0);
     for (const mon of box.mons) {
       assert.equal(modern.includes(mon.item), false, `${mon.item} is newer than Gen 6`);
     }
@@ -439,9 +438,15 @@ test('megas stay within the allowance and keep their stone', () => {
 
 test('a Z-Crystal always comes with a move of its type', () => {
   const items = readJson<Record<string, { gen: number; tags?: string[]; zType?: string }>>('items.json');
-  const ds = { ...dataset, items, scores: readJson<Dataset['scores']>('scoring.json') };
+  // Z-Moves are a Gen 7 mechanic; the pool has to be Gen 7 for the slot to exist.
+  const ds = {
+    ...readJson<Dataset>('gen7.json'),
+    items,
+    scores: readJson<Dataset['scores']>('scoring.json'),
+  };
   const settings = {
     ...base,
+    gens: [7],
     gimmicks: {
       mega: { min: 0, max: 0 },
       z: { min: 1, max: 1 },
@@ -469,8 +474,10 @@ test('a Z-Crystal always comes with a move of its type', () => {
 });
 
 test('a Terastal slot gets one of its own types', () => {
+  // Tera is a Gen 9 mechanic, so the pool has to be Gen 9 for the slot to exist.
   const settings = {
     ...base,
+    gens: [9],
     gimmicks: {
       mega: { min: 0, max: 0 },
       z: { min: 0, max: 0 },
@@ -479,7 +486,12 @@ test('a Terastal slot gets one of its own types', () => {
       total: { min: 0, max: 6 },
     },
   };
-  const box = generateBox(settings, dataset, 0);
+  const ds = {
+    ...readJson<Dataset>('gen9.json'),
+    items: readJson<Record<string, { gen: number }>>('items.json'),
+    scores: readJson<Dataset['scores']>('scoring.json'),
+  };
+  const box = generateBox(settings, ds, 0);
   const withTera = box.mons.filter((mon) => mon.tera);
   assert.equal(withTera.length, 1);
   assert.ok(withTera[0].types.includes(withTera[0].tera ?? ''), 'Tera type should be a type it has');
@@ -588,4 +600,69 @@ test('a move that needs a gimmick never appears when that gimmick is off', () =>
     }
   }
   assert.ok(seen, 'Tera Blast never appears even with Tera switched on');
+});
+
+test('the challenge names the format the pool is built for', () => {
+  assert.match(
+    challengeCommand({ ...base, gens: [9], doubles: true }),
+    /^\/challenge \[Gen 9\] Doubles OU @@@ /,
+  );
+  // Gen 6 doubles keeps Owen's preset; the pool is Gen 6, so the dex matches.
+  assert.match(
+    challengeCommand({ ...base, gens: [6], doubles: true }),
+    /^\/challenge \[Gen 6\] VGC 2016 @@@ /,
+  );
+  assert.match(
+    challengeCommand({ ...base, gens: [6], doubles: false }),
+    /^\/challenge \[Gen 6\] Anything Goes @@@ /,
+  );
+});
+
+test('the paste level matches the ladder the format names', () => {
+  const [box] = generate({ ...base, size: 6 }, dataset, 'level-test');
+  // VGC 2016 is played at 50; every other ladder we offer is level 100, where a
+  // level-50 paste would be a handicap.
+  const vgc = showdownFormat({ ...base, gens: [6], doubles: true });
+  assert.equal(vgc.level, 50);
+  assert.match(exportPaste(box, vgc.gen, vgc.level), /^Level: 50$/m);
+
+  const ou = showdownFormat({ ...base, gens: [9], doubles: true });
+  assert.equal(ou.level, 100);
+  assert.match(exportPaste(box, ou.gen, ou.level), /^Level: 100$/m);
+});
+
+test('a generation with no doubles ladder falls back to singles', () => {
+  const format = showdownFormat({ ...base, gens: [1], doubles: true });
+  assert.equal(format.gen, 1);
+  assert.equal(format.doubles, false);
+  assert.equal(format.name, '[Gen 1] Ubers');
+});
+
+test('legendary flags follow the settings instead of being unconditional', () => {
+  const none = { restricted: { min: 0, max: 0 }, subLegendary: { min: 0, max: 0 }, ultraBeast: { min: 0, max: 0 }, mythical: { min: 0, max: 0 } };
+  const plain = challengeCommand({ ...base, gens: [9], doubles: false, legendary: none });
+  assert.ok(plain.includes('Flat Rules'));
+  assert.ok(!plain.includes('+ Mythical'));
+  assert.ok(!plain.includes('+ Restricted Legendary'));
+
+  const open = challengeCommand({
+    ...base,
+    gens: [9],
+    doubles: false,
+    legendary: {
+      ...none,
+      restricted: { min: 0, max: 1 },
+      mythical: { min: 0, max: 1 },
+    },
+  });
+  assert.ok(open.includes('+ Mythical'));
+  assert.ok(open.includes('+ Restricted Legendary'));
+});
+
+test('a Terastal slot only exists in a Gen 9 pool', () => {
+  const [box] = generate(
+    { ...base, gens: [6], gimmicks: { ...base.gimmicks, tera: { min: 1, max: 1 } } },
+    dataset,
+  );
+  assert.equal(box.mons.filter((mon) => mon.tera).length, 0);
 });

@@ -14,6 +14,7 @@
 //     instead of a constant at the top of the file.
 // The scoring arithmetic and the tuned tables are unchanged.
 import { CONSTANTS } from './constants.ts';
+import { formatGeneration } from './format.ts';
 import { numResistances, numWeaknesses } from './typechart.ts';
 import { makeRng, randomSeed, type Rng } from '../rng.ts';
 import type {
@@ -78,13 +79,13 @@ export function bstOf(mon: SpeciesData): number {
  *  make unrelated slots change when a single slot is re-rolled. */
 function buildItemList(dataset: Dataset, settings: Settings): string[] {
   const { scores } = dataset;
-  const newest = settings.gens.length > 0 ? Math.max(...settings.gens) : 9;
+  const formatGen = formatGeneration(settings);
   const usable = (item: string): boolean => {
     const meta = dataset.items?.[item];
     if (!meta) return true;
-    // Optional: an item can't appear in a pool older than the game that introduced
-    // it. Off by default — most drafts would rather have the item.
-    if (settings.strictItems && meta.gen > newest) return false;
+    // The challenge names one generation, so an item from a later one would be
+    // rejected by it. Not optional: the box and the challenge have to match.
+    if (meta.gen > formatGen) return false;
     // Gimmick items need their form/move pairing, which doesn't exist yet.
     // Mega stones, Z-Crystals and form items (plates, memories) only ever arrive on
     // the mon that needs them, so they never come out of the shuffle.
@@ -216,11 +217,13 @@ function pickTera(rng: Rng, mon: SpeciesData): string {
   return mon.types[rng.int(mon.types.length) - 1] ?? mon.types[0];
 }
 
-/** Every generic Z-Crystal, keyed by the type of move it powers. */
-function buildCrystalList(dataset: Dataset): Array<{ name: string; type: string }> {
+/** Every generic Z-Crystal, keyed by the type of move it powers. Z-Moves exist in
+ *  Gen 7 only, so any other pool has no crystals to plan with. */
+function buildCrystalList(dataset: Dataset, formatGen: number): Array<{ name: string; type: string }> {
   const list: Array<{ name: string; type: string }> = [];
+  if (formatGen !== 7) return list;
   for (const [name, meta] of Object.entries(dataset.items ?? {})) {
-    if (meta.tags?.includes('z') && meta.zType) list.push({ name, type: meta.zType });
+    if (meta.gen <= formatGen && meta.tags?.includes('z') && meta.zType) list.push({ name, type: meta.zType });
   }
   list.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   return list;
@@ -338,7 +341,7 @@ export function scoreOfAbility(settings: Settings, dataset: Dataset, ability: st
  *  so with Tera off it is a wasted slot and has to score nothing — otherwise the
  *  learnset hands it out on merit of its 80 base power. */
 export function gimmickAllowsMove(settings: Settings, move: string): boolean {
-  if (move === 'Tera Blast') return settings.gimmicks.tera.max > 0;
+  if (move === 'Tera Blast') return settings.gimmicks.tera.max > 0 && formatGeneration(settings) >= 9;
   return true;
 }
 
@@ -931,7 +934,8 @@ export function generateBox(
   const blocked = new Set<string>();
   const mons: DraftMon[] = [];
   const itemList = buildItemList(dataset, settings);
-  const crystalList = buildCrystalList(dataset);
+  const formatGen = formatGeneration(settings);
+  const crystalList = buildCrystalList(dataset, formatGen);
   // A plan can only ask for what the pool can supply: a Gen 6 box has no Gmax
   // formes, so those slots would burn attempts and shrink the box.
   const allSpecies = Object.values(dataset.species);
@@ -939,7 +943,8 @@ export function generateBox(
     mega: allSpecies.some((mon) => mon.mega),
     gmax: allSpecies.some((mon) => mon.gmax),
     z: crystalList.length > 0,
-    tera: true,
+    // Terastallising is a Gen 9 mechanic; an older format has no use for it.
+    tera: formatGen >= 9,
     restricted: allSpecies.some((mon) => mon.restricted),
     subLegendary: allSpecies.some((mon) => mon.subLegendary),
     ultraBeast: allSpecies.some((mon) => mon.ultraBeast),
@@ -1022,7 +1027,7 @@ function rollSlot(
     usedItems: new Set(excludeItems),
     blocked: new Set(),
     itemList: buildItemList(dataset, settings),
-    crystalList: buildCrystalList(dataset),
+    crystalList: buildCrystalList(dataset, formatGeneration(settings)),
     // The re-rolled slot keeps the gimmick it was planned to carry.
     plan,
   };

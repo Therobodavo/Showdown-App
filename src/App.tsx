@@ -13,7 +13,14 @@ import {
 } from './config.ts';
 import { generate, reroll } from './scoring/engine.ts';
 import { parsePaste } from './import.ts';
-import { challengeCommand, exportPaste, formatGeneration } from './scoring/format.ts';
+import {
+  SHOWDOWN_FORMATS,
+  challengeCommand,
+  exportPaste,
+  formatsForGen,
+  showdownFormat,
+  type ShowdownFormat,
+} from './scoring/format.ts';
 import { decodeBoxes } from './share.ts';
 import { spriteUrls } from './sprites.ts';
 
@@ -32,6 +39,9 @@ function useDataset(gens: number[]) {
   useEffect(() => {
     let alive = true;
     setError(null);
+    // The format picker changes the pool's generation. Drop the old dex first, or
+    // Generate would stay enabled and build a box from data the challenge no longer names.
+    setDataset(null);
     loadDataset(key.split(',').map(Number))
       .then((loaded) => {
         if (alive) setDataset(loaded);
@@ -94,40 +104,31 @@ function Toggle({ label, hint, checked, onChange }: {
   );
 }
 
-function GenerationPicker({ gens, onChange }: { gens: number[]; onChange: (gens: number[]) => void }) {
-  const [open, setOpen] = useState(false);
-  const effective = gens.length > 0 ? gens : AVAILABLE_GENERATIONS;
-  const label = effective.length === AVAILABLE_GENERATIONS.length ? 'All generations' : `Gen ${effective.join(', ')}`;
+function FormatPicker({ settings, onChange }: {
+  settings: Settings;
+  onChange: (format: ShowdownFormat) => void;
+}) {
+  // The format is the generation: a Showdown challenge names one dex, so one
+  // generation is both what the box draws from and what the command says.
   return (
-    <div className="dropdown">
-      <button type="button" className="dropdown-button" onClick={() => setOpen((was) => !was)}>
-        {label} <span className="caret">▾</span>
-      </button>
-      {open && (
-        <>
-          <div className="dropdown-backdrop" onClick={() => setOpen(false)} />
-          <div className="dropdown-menu">
-            {AVAILABLE_GENERATIONS.map((gen) => (
-              <label key={gen} className="dropdown-item">
-                <input
-                  type="checkbox"
-                  checked={gens.includes(gen)}
-                  onChange={(event) =>
-                    onChange(
-                      event.target.checked
-                        ? [...gens, gen].sort((a, b) => a - b)
-                        : gens.filter((other) => other !== gen),
-                    )
-                  }
-                />
-                <span>Gen {gen}</span>
-              </label>
-            ))}
-            <p className="dropdown-hint">Nothing ticked means every generation.</p>
-          </div>
-        </>
-      )}
-    </div>
+    <select
+      className="format-select"
+      value={showdownFormat(settings).id}
+      onChange={(event) => {
+        const next = SHOWDOWN_FORMATS.find((format) => format.id === event.target.value);
+        if (next) onChange(next);
+      }}
+    >
+      {AVAILABLE_GENERATIONS.map((gen) => (
+        <optgroup key={gen} label={`Gen ${gen}`}>
+          {formatsForGen(gen).map((format) => (
+            <option key={format.id} value={format.id}>
+              {format.name}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+    </select>
   );
 }
 
@@ -184,7 +185,6 @@ function FiltersMenu({ settings, update }: {
     [settings.itemClause, true],
     [settings.uniqueAcrossBoxes, false],
     [settings.fullyEvolvedOnly, false],
-    [settings.strictItems, false],
   ];
   const ranges: Array<[GimmickRange, GimmickRange]> = [
     [settings.legendary.restricted, LEGENDARY_DEFAULTS.restricted],
@@ -241,13 +241,6 @@ function FiltersMenu({ settings, update }: {
                 checked={settings.fullyEvolvedOnly}
                 onChange={(fullyEvolvedOnly) => update({ fullyEvolvedOnly })}
               />
-              <Toggle
-                label="Items match generations"
-                hint="Only hand out items that exist in the selected generations. Off by default, since the newer items are usually the good ones."
-                checked={settings.strictItems}
-                onChange={(strictItems) => update({ strictItems })}
-              />
-
               <p className="filter-section">Legendary classes</p>
               <GimmickRow
                 label="Restricted legends"
@@ -460,6 +453,8 @@ function BoxPanel({ box, settings, onCopied, onReroll, onImport, isSpecies }: {
   // Hidden until asked for, and genuinely unmounted while hidden: a box you
   // generated for the other player shouldn't be readable in the page source.
   const [visible, setVisible] = useState(false);
+  // The paste and the challenge must describe the same battle, including level.
+  const format = showdownFormat(settings);
 
   return (
     <section className="box">
@@ -476,9 +471,9 @@ function BoxPanel({ box, settings, onCopied, onReroll, onImport, isSpecies }: {
           <button type="button" className="ghost" onClick={onImport}>
             Import team
           </button>
-          <CopyButton text={exportPaste(box, formatGeneration(settings))} label="team" onCopied={onCopied} />
+          <CopyButton text={exportPaste(box, format.gen, format.level)} label="team" onCopied={onCopied} />
           <OpenInShowdown
-            text={exportPaste(box, formatGeneration(settings))}
+            text={exportPaste(box, format.gen, format.level)}
             label="team"
             url={`${SHOWDOWN}/teambuilder`}
             buttonLabel="Open in Showdown"
@@ -671,19 +666,10 @@ export default function App() {
 
         <div className="group">
           <span className="group-label">Format</span>
-          <div className="segmented">
-            <button type="button" className={settings.doubles ? 'on' : ''} onClick={() => update({ doubles: true })}>
-              Doubles
-            </button>
-            <button type="button" className={!settings.doubles ? 'on' : ''} onClick={() => update({ doubles: false })}>
-              Singles
-            </button>
-          </div>
-        </div>
-
-        <div className="group">
-          <span className="group-label">Generations</span>
-          <GenerationPicker gens={settings.gens} onChange={(gens) => update({ gens })} />
+          <FormatPicker
+            settings={settings}
+            onChange={(format) => update({ gens: [format.gen], doubles: format.doubles })}
+          />
         </div>
 
         <div className="group">

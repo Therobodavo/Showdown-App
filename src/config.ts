@@ -2,8 +2,12 @@
 // here, the other player cannot reproduce the box.
 import type { Dataset, DraftBox, GimmickRange, Settings } from './data/types.ts';
 import { encodeBoxes } from './share.ts';
+import { showdownFormat } from './scoring/format.ts';
 
 export const DEFAULT_SIZE = 10;
+/** Newest generation, so the default box and the default challenge describe the
+ *  same dex. Gen 6 is still one pick away in the format menu. */
+export const DEFAULT_GEN = 9;
 export const DEFAULT_TARGET = 55;
 export const MIN_SIZE = 1;
 export const MAX_SIZE = 60;
@@ -49,7 +53,6 @@ export function defaultSettings(): Settings {
     fullyEvolvedOnly: false,
     itemClause: true,
     uniqueAcrossBoxes: false,
-    strictItems: false,
     legendary: {
       restricted: { ...LEGENDARY_DEFAULTS.restricted },
       subLegendary: { ...LEGENDARY_DEFAULTS.subLegendary },
@@ -64,7 +67,7 @@ export function defaultSettings(): Settings {
       total: { ...GIMMICK_DEFAULTS.total },
     },
     labels: ['', ''],
-    gens: [...ALL_GENS],
+    gens: [DEFAULT_GEN],
   };
 }
 
@@ -85,14 +88,14 @@ function parseRange(raw: string | null, fallback: GimmickRange, size: number): G
   return { min: Math.min(low, high), max: high };
 }
 
-/** `gs=79` — generations 7 and 9. Missing means every generation. */
-const ALL_GENS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
-
-function parseGens(raw: string): number[] {
-  const gens = [...new Set(raw.split('').map(Number))]
-    .filter((gen) => Number.isInteger(gen) && gen >= 1 && gen <= 9)
-    .sort((a, b) => a - b);
-  return gens.length > 0 ? gens : [...ALL_GENS];
+/** `gs=6` — the format's generation, which is also the pool's. Older links could
+ *  tick several (`gs=79`); those never had a playable challenge, so they open as
+ *  the newest ticked generation. Missing means the default generation. */
+function parseGen(raw: string | null): number {
+  const gens = [...(raw ?? '')]
+    .map(Number)
+    .filter((gen) => Number.isInteger(gen) && gen >= 1 && gen <= 9);
+  return gens.length > 0 ? Math.max(...gens) : DEFAULT_GEN;
 }
 
 /** A share link carries the box in `b`; everything else is just the settings the
@@ -120,7 +123,7 @@ export function parseSettings(hash: string): Settings {
 
   const size = clamp(Math.round(number('n', DEFAULT_SIZE)), MIN_SIZE, MAX_SIZE);
 
-  return {
+  const settings: Settings = {
     // `b` is the share payload now, so the box count moved to `bx`.
     boxes: number('bx', 1) >= 2 ? 2 : 1,
     size,
@@ -138,7 +141,6 @@ export function parseSettings(hash: string): Settings {
     },
     itemClause: flag('ic', true),
     uniqueAcrossBoxes: flag('uq', false),
-    strictItems: flag('si', false),
     gimmicks: {
       mega: parseRange(params.get('mg'), GIMMICK_DEFAULTS.mega, size),
       z: parseRange(params.get('mz'), GIMMICK_DEFAULTS.z, size),
@@ -147,8 +149,17 @@ export function parseSettings(hash: string): Settings {
       total: parseRange(params.get('gt'), GIMMICK_DEFAULTS.total, size),
     },
     labels: [params.get('p1') ?? '', params.get('p2') ?? ''],
-    gens: parseGens(params.get('gs') ?? ''),
+    gens: [parseGen(params.get('gs'))],
   };
+  return normalizeSettings(settings);
+}
+
+/** One format, one dex. Settings can arrive from an old link, a hand-edited URL or
+ *  a test and describe a pool the challenge can't name; this is where that is
+ *  resolved, so a generated box and its challenge can never disagree. */
+export function normalizeSettings(settings: Settings): Settings {
+  const format = showdownFormat(settings);
+  return { ...settings, gens: [format.gen], doubles: format.doubles };
 }
 
 /** Only non-default values are written, so short links stay short. */
@@ -171,7 +182,6 @@ export function serializeSettings(settings: Settings): string {
   }
   if (!settings.itemClause) params.set('ic', '0');
   if (settings.uniqueAcrossBoxes) params.set('uq', '1');
-  if (settings.strictItems) params.set('si', '1');
   for (const [key, range, fallback] of [
     ['mg', settings.gimmicks.mega, GIMMICK_DEFAULTS.mega],
     ['mz', settings.gimmicks.z, GIMMICK_DEFAULTS.z],
@@ -183,10 +193,9 @@ export function serializeSettings(settings: Settings): string {
       params.set(key, `${range.min}:${range.max}`);
     }
   }
-  // A partial selection is the only thing worth writing: both "all" and "none"
-  // mean every generation.
-  if (settings.gens.length > 0 && settings.gens.length < ALL_GENS.length) {
-    params.set('gs', settings.gens.join(''));
+  // The pool is one generation now. Leave the default out so short links stay short.
+  if (settings.gens.length > 0 && !(settings.gens.length === 1 && settings.gens[0] === DEFAULT_GEN)) {
+    params.set('gs', String(Math.max(...settings.gens)));
   }
   if (settings.labels[0].trim()) params.set('p1', settings.labels[0].trim());
   if (settings.labels[1].trim()) params.set('p2', settings.labels[1].trim());

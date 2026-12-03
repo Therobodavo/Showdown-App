@@ -128,6 +128,12 @@ himself would get the most out of, since the heuristics are his.
 already encoded in `DOUBLES`/`SinglesRescored`. Later generations are a data
 regeneration, not a rewrite (see §5), each with its own scoring constants.
 
+**Built:** the format picker is the generation filter. A Showdown challenge names one
+dex, so the selected ladder sets the species/item pool as well as the `/challenge`
+string — a mixed-generation pool could never be played as one challenge. Gen 6 keeps
+VGC 2016 / Anything Goes; other gens use the open ladders (Ubers or Anything Goes,
+Doubles OU).
+
 ### H. Later, only if it earns its place
 
 - Theme boxes: monotype, weather, "no legendaries", gen-1 only. Trivial pool filters on

@@ -51,24 +51,32 @@ only thing that does is the payload the share button writes.
 | The shared box itself | `b` | absent |
 | One shared box / one box each | `bx` | one shared box |
 | Pokémon per box | `n` | 10 |
-| Doubles / singles | `fmt=s` | doubles |
+| Showdown format (its generation is also the pool) | `gs` (generation), `fmt=s` (singles) | `[Gen 9] Doubles OU` |
 | Target score | `t` | 55 |
 | Fully evolved only | `fe` | off |
 | Unique items (item clause) | `ic=0` disables | on |
 | Unique species across boxes | `uq=1` enables | off |
 | Player names | `p1`, `p2` | empty |
-| Generations the pool draws from (`gs` omitted = all, nothing ticked = all) | `gs=79` | all (1–9) |
-| Items match the selected generations | `si=1` | off |
 | Legendary classes, as `min:max` (`rl` restricted, `sl` sub-legendary, `ub` Ultra Beast, `my` mythical) | `rl=1:2&my=0:0` | `0:0` each — all off |
 | Gimmick allowances, as `min:max` (`mg` Mega, `mz` Z-Moves, `mx` Gmax, `mt` Tera, `gt` total) | `mg=1:1&gt=1:3` | `0:0` each — all off |
+
+The format *is* the pool. A Showdown challenge names one generation's dex, so picking
+`[Gen 6] VGC 2016` drafts only Gen 6 species and items and puts the same format under
+every box. There is no separate generation tick-list that can fall out of step with the
+challenge. Links made before the format picker (which could tick several generations,
+e.g. `gs=79`) open as the newest ticked generation.
 
 So "two boxes of 10, one each" is `#bx=2&n=10`, and "one 30-mon pool to draft from" is
 `#n=30`. Same generator, no code change. A link without `b` just carries settings: it
 opens to an empty page, and whatever gets generated there is random.
 
 Unique items and unique species are guarantees of the generator — a box either keeps to
-them or it doesn't — so unique items only appears in the challenge string when you switch
-it off, and unique species only when you switch it on.
+them or it doesn't — so `! Item Clause` only appears in the challenge string when you
+switch unique items off. Species are always unique within a box (formes share a family),
+so `! Species Clause` never appears: every team drafted from a box already passes it.
+
+The paste's `Level:` line follows the ladder — 50 for `[Gen 6] VGC 2016`, 100 everywhere
+else — so a set is never exported five levels down in a level-100 format.
 
 ## Publishing
 

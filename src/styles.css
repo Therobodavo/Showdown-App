@@ -52,7 +52,7 @@ h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
   letter-spacing: 0.06em;
 }
 
-input, button { font: inherit; }
+input, button, select { font: inherit; }
 
 input[type="text"], input:not([type]), .seed input, .number, .labels input {
   background: var(--panel-2);
@@ -64,6 +64,16 @@ input[type="text"], input:not([type]), .seed input, .number, .labels input {
 
 .seed input { width: 110px; font-variant-numeric: tabular-nums; }
 .number { width: 68px; }
+
+/* The format menu names a whole Showdown ladder, so it needs more room than a toggle. */
+.format-select {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 6px 8px;
+  min-width: 190px;
+}
 
 button {
   background: var(--panel-2);
