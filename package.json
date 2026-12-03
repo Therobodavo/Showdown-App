@@ -10,11 +10,13 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test src/scoring/engine.test.ts",
     "data": "node tools/build-data.mjs",
-    "data:gens": "node tools/build-gens.mjs"
+    "data:gens": "node tools/build-gens.mjs",
+    "data:formats": "node tools/build-formats.mjs"
   },
   "dependencies": {
     "@pkmn/data": "^0.11.0",
     "@pkmn/dex": "^0.11.0",
+    "@pkmn/sim": "^0.11.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

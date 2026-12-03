@@ -22,8 +22,8 @@ it carries straight away.
 4. Press **Share Link** and send that link. Whoever opens it sees those exact Pokémon.
    Anything either of you generates or re-rolls from there is its own random draw.
 
-**Import team** sits in each box header, left of **Copy team**, and reads a pasted
-Showdown team back into *that* box — so a two-box draft can have each side pasted in
+**Import box** sits in each box header, left of **Copy box**, and reads a pasted
+Showdown box back into *that* box — so a two-box draft can have each side pasted in
 separately, and the other box is left untouched. The box is marked **imported** in its
 header. It is the fallback for a draft too big for a link. Imported sets keep
 species, item, ability, nature, EVs and moves, and are scored after the fact by
@@ -34,7 +34,7 @@ Each box starts **hidden** — so you can generate one for the other player with
 spoiling it — with a **Show** / **Hide** toggle in the box header, next to the mon count.
 While hidden the cards aren't rendered at all, not just covered up. This is per browser,
 not part of the link: whoever opens the URL presses Show and sees their own box.
-4. Use the **Copy team** button on each box for the Showdown paste, and **Copy challenge**
+4. Use the **Copy box** button on each box for the Showdown paste, and **Copy challenge**
    for the `/challenge` command.
 
 If that URL 404s, GitHub Pages hasn't been enabled for the repo yet — see
@@ -51,8 +51,9 @@ only thing that does is the payload the share button writes.
 | The shared box itself | `b` | absent |
 | One shared box / one box each | `bx` | one shared box |
 | Pokémon per box | `n` | 10 |
-| Showdown format (its generation is also the pool) | `gs` (generation), `fmt=s` (singles) | `[Gen 9] Doubles OU` |
+| Showdown format (its generation is also the pool) | `f` (ladder id), `gs` (generation), `fmt=s` (singles) | `[Gen 9] Doubles OU` |
 | Target score | `t` | 55 |
+| Ignore target score | `ns=1` | off |
 | Fully evolved only | `fe` | off |
 | Unique items (item clause) | `ic=0` disables | on |
 | Unique species across boxes | `uq=1` enables | off |
@@ -66,14 +67,38 @@ every box. There is no separate generation tick-list that can fall out of step w
 challenge. Links made before the format picker (which could tick several generations,
 e.g. `gs=79`) open as the newest ticked generation.
 
+The picker offers 76 real ladders (OU/UU/RU/NU/PU/ZU/Ubers/Anything Goes per generation,
+the doubles ladders where they exist, and VGC 2016), built from `@pkmn/sim`'s pinned
+Showdown format table rather than a hand-written list.
+
+The picker keeps the exact ladder, not just its generation and game type: the id
+rides in `f`, so choosing ZU or UU no longer reopens as OU. A ladder whose whole tier
+scores below the target is marked **score-exempt** and generates without the ±10% band;
+`[Gen 2] ZU` is the only one today. The **Ignore target score** switch turns the band
+off for any ladder — sets still have to be four moves, hold a usable item and make
+sense, they just don't have to land within 10% of the target.
+
+**A box is validated, not just filtered.** The ladder's own rule table keeps banned
+tiers, species, abilities, items and moves out of the draw, and every set is then checked
+with Showdown's `TeamValidator` on the exact paste the Copy button writes. A set it
+rejects is re-drawn once or twice; anything still wrong replaces the box with Showdown's
+own explanation instead of a partial box. That also means settings can't fight the
+format: a ladder that bans mythicals turns the mythical setting off, and a ladder that
+caps Restricted Legendaries caps the box.
+
+Pressing **generate** the first time downloads the validator (a separate ~1.0 MB gzipped
+chunk, cached after that); the page itself stays at ~66 KB of JavaScript plus the one
+generation's data.
+
 So "two boxes of 10, one each" is `#bx=2&n=10`, and "one 30-mon pool to draft from" is
 `#n=30`. Same generator, no code change. A link without `b` just carries settings: it
 opens to an empty page, and whatever gets generated there is random.
 
 Unique items and unique species are guarantees of the generator — a box either keeps to
-them or it doesn't — so `! Item Clause` only appears in the challenge string when you
-switch unique items off. Species are always unique within a box (formes share a family),
-so `! Species Clause` never appears: every team drafted from a box already passes it.
+them or it doesn't — so neither clause is negotiated in the challenge string any more.
+Species are always unique within a box (formes share a family), and a ladder whose own
+ruleset has an Item Clause forces the setting on rather than letting the box contradict
+the ladder.
 
 The paste's `Level:` line follows the ladder — 50 for `[Gen 6] VGC 2016`, 100 everywhere
 else — so a set is never exported five levels down in a level-100 format.
@@ -108,7 +133,8 @@ npm run dev        # local preview at http://localhost:5173
 npm run typecheck  # tsc --noEmit
 npm test           # seeded generation + type-chart parity with the Lua
 npm run build      # static site in dist/
-npm run data:gens  # regenerate src/data/gen7-9.json from @pkmn/data
+npm run data:gens  # regenerate src/data/gen1-9.json from @pkmn/data
+npm run data:formats  # regenerate src/data/formats.json from @pkmn/sim
 ```
 
 ## Data
@@ -118,8 +144,9 @@ asset so a visit only downloads the ones selected:
 
 | File | Source | Size |
 | --- | --- | --- |
-| `src/data/gen6.json` | Owen's Lua dumps, one-off extraction (species ≤ 721, moves ≤ 621) | 850 KB / 107 KB gz |
-| `src/data/gen1-5.json`, `gen7-9.json` | `tools/build-gens.mjs` from `@pkmn/data` | 0.1–1.1 MB / 11–122 KB gz each |
+| `src/data/formats.json` | `tools/build-formats.mjs` from `@pkmn/sim`'s format table | 7 KB |
+| `src/data/gen6.json` | Owen's Lua dumps, one-off extraction (species ≤ 721, moves ≤ 621), pruned and tagged by `build-gens.mjs` | 877 KB / 110 KB gz |
+| `src/data/gen1-5.json`, `gen7-9.json` | `tools/build-gens.mjs` from `@pkmn/data` | 0.1–1.0 MB / 11–112 KB gz each |
 | `src/data/scoring-extra.json` | **hand-authored**: scores for the 205 moves and 111 abilities added after Gen 6 | 12 KB |
 | `src/data/scoring.json` | the two merged: Owen's Gen 6 tables plus the extra scores | 32 KB |
 
@@ -150,8 +177,9 @@ plain Silvally would silently change its type.
 | --- | --- |
 | `OwenThing/` | The original Lua tool. Git-ignored reference only; nothing builds from it. |
 | `src/scoring/engine.ts` | Port of the generation loop. Seeded, parameterised, no React. |
-| `src/scoring/format.ts` | Showdown paste + `/challenge` string. |
-| `tools/` | Data generation: `build-gens.mjs` (gens 7–9 from `@pkmn/data`) and the Gen 6 extraction. |
+| `src/scoring/format.ts` | Showdown paste + `/challenge` string + the format catalog. |
+| `src/scoring/legal.ts` | Showdown's rule table as a generator filter, plus `TeamValidator` as the final check. Loaded on demand. |
+| `tools/` | Data generation: `build-gens.mjs` (gens 1–9 from `@pkmn/data`), `build-formats.mjs` (the ladder list) and the Gen 6 extraction. |
 | `.github/workflows/deploy.yml` | Build + publish to GitHub Pages. |
 | `notes/web-app-plan.md` | Product/technical plan, including the list of known weaknesses. |
 | `notes/challenge-commands.md` | The original ruleset strings and what each flag does. |
@@ -183,8 +211,17 @@ plain Silvally would silently change its type.
 - Nature and EVs are still rolled at random, unrelated to the chosen moves (this is the
   next change; it occasionally produces an Adamant special attacker).
 - EVs can end on a non-multiple of 4 in the last stat, which Showdown floors.
-- Legality is approximate: Gen 6 legal moves, but not event/obtainability rules, hence
-  `! Obtainable` in every challenge string.
+- Legality is enforced per set with Showdown's validator, against the exported paste. A
+  draft box is 10 sets and the player picks the six in Showdown, so team-level limits
+  (for example VGC 2016's "Limit Two Restricted") are applied to the whole box by
+  clamping the setting, rather than validated as one six-mon team.
+- `[Gen 2] ZU` is marked score-exempt. Its rule table bans every
+  tier above ZU, leaving 98 species whose best sets score about 45–50, while 55 asks for
+  49.5 or better. It is exempt from the band, so a full box builds without moving the
+  tuned target; the band still applies to every other ladder.
+- Champions and National Dex ladders are not offered: `@pkmn/sim`'s snapshot ships mods
+  only for gens 1–9, so a box for them could not be validated. Showdown's live site has
+  more formats than that snapshot.
 - No draft picking yet — the boxes are generated and shareable, but picking six from a
   shared pool is still a conversation.
 

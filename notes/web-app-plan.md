@@ -2,9 +2,10 @@
 
 Planning doc. Written 2026-12-01 after reading and running `OwenThing/` end to end.
 
-> **Status:** phase 1 (A + C + F-lite) is built — `npm run dev`. The plan below is kept
-> as written; §3 (weak spots) and §6 (limits) still describe the current state, since
-> nature/EV generation and legality are untouched.
+> **Status:** phase 1 (A + C + F-lite) is built — `npm run dev`. Legality is now real
+> (§3.5): the format picker offers 76 ladders from Showdown's own format table and every
+> box is checked with `@pkmn/sim`'s `TeamValidator`. Nature/EV generation is still the
+> open weak spot. The plan below is kept as written apart from the notes added inline.
 
 ---
 
@@ -134,6 +135,14 @@ string — a mixed-generation pool could never be played as one challenge. Gen 6
 VGC 2016 / Anything Goes; other gens use the open ladders (Ubers or Anything Goes,
 Doubles OU).
 
+The chosen ladder is stored by id (`Settings.formatId`, URL `f`), because a generation
+and game type cannot tell ZU from OU — without it every tier pick silently reopened as
+OU. A ladder whose tier scores below the tuned target is marked score-exempt
+(`SCORE_EXEMPT_FORMATS` in `src/scoring/format.ts`, today `[Gen 2] ZU`) so its box
+builds without the ±10% band, and the player can switch the band off for any ladder
+(**Ignore target score**, `ns=1`). With the band off a set still needs four moves, a
+usable item and sane moves; the target keeps steering move choice.
+
 ### H. Later, only if it earns its place
 
 - Theme boxes: monotype, weather, "no legendaries", gen-1 only. Trivial pool filters on
@@ -159,9 +168,16 @@ rather than a fork.
 Tradeoffs to know:
 - `@pkmn/dex` bundled directly is simpler (no build step) but ships a much larger API
   surface than we use: ~344 KB of data without learnsets, ~475 KB for learnsets alone.
-- `@pkmn/sim` is what you'd need for *real* legality validation (`TeamValidator`). Not
-  needed for phase 1–2, and it's the honest cost of ever wanting to turn `! Obtainable`
-  and `! Species Clause` back on.
+- `@pkmn/sim` is what you'd need for *real* legality validation (`TeamValidator`).
+  **Adopted** (2026-12-02). Measured cost: a 6.5 MB chunk, 1.0 MB gzipped, code-split
+  behind the first Generate press; the app shell stays at ~66 KB gzipped. In exchange the
+  challenge strings lose every relaxation flag, the format list is generated from the
+  same snapshot (`src/data/formats.json`) instead of hand-written, and a set the ladder
+  rejects is re-drawn or reported in Showdown's own words.
+- Getting the validator to pass also exposed a data bug: every `genN.json` contained moves
+  from *every* generation, so old-gen boxes were full of illegal transfer moves. The learnset
+  build now keeps only moves with a source in that generation (and drops Virtual Console-only
+  ones, which force a Hidden Ability).
 
 **Port fidelity.** The hand-tuned heuristics are the value here and a naive port will
 drift silently. Cheap insurance: a scratch Lua script that prints `typeEffectiveness` /
@@ -179,9 +195,11 @@ imports so it can be tested in isolation.
   server-side. "Tying the tool and Showdown together" realistically means the paste,
   the challenge string on a copy button, and a link that opens Showdown in a new tab.
   Anything more would need Showdown's own login/ladder APIs and would be fragile.
-- **Legality has a ceiling.** The current tool uses Gen-6 *legal moves* but not
-  event/obtainability rules, which is why `! Obtainable` is in the string. Real
-  validation is a bigger dependency (above).
+- **Legality is per set, not per team.** A draft box is ten sets, so each one is validated
+  against the ladder; team-level limits (VGC 2016's "Limit Two Restricted") are applied by
+  clamping the setting to the box rather than by validating a team of six that doesn't
+  exist yet. Champions/National Dex ladders can't be offered at all: the npm snapshot ships
+  no mod for them, and an unvalidatable format is out of scope.
 - **Sprites are Nintendo/Game Freak IP.** Linking Showdown's sprite CDN is standard
   practice in fan tools but is not licensed; worth knowing before making this public.
 - **The friend's tool is the spec.** Every behavioural change should be a visible

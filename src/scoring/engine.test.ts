@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import type { Dataset, Settings } from '../data/types.ts';
 import { generate, generateBox, reroll } from './engine.ts';
-import { challengeCommand, exportPaste, showdownFormat } from './format.ts';
+import { Dex } from '@pkmn/sim';
+import { challengeCommand, exportPaste, scoreSkipped, showdownFormat, SHOWDOWN_FORMATS } from './format.ts';
+import { parseSettings, serializeSettings } from '../config.ts';
+import { clampSettings, formatRules, generateLegal } from './legal.ts';
 import { decodeBoxes, encodeBoxes } from '../share.ts';
 import { parsePaste } from '../import.ts';
 import { scoreSet } from './score.ts';
@@ -15,6 +18,14 @@ function readJson<T>(name: string): T {
 }
 
 const dataset = readJson<Dataset>('gen6.json');
+const itemData = readJson<Dataset['items']>('items.json');
+
+/** The built dataset for a generation, plus the shared scores/items (only Owen's
+ *  Gen 6 dump carries its own scoring tables). */
+function datasetFor(gen: number): Dataset {
+  const raw = readJson<Dataset>(`gen${gen}.json`);
+  return { ...raw, scores: raw.scores ?? dataset.scores, items: itemData };
+}
 const fixture = readJson<{
   types: string[];
   single: Record<string, Record<string, number>>;
@@ -43,6 +54,8 @@ const base: Settings = {
     total: { min: 0, max: 6 },
   },
   labels: ['', ''],
+  formatId: '',
+  skipScore: false,
   gens: [6],
 };
 
@@ -614,8 +627,71 @@ test('the challenge names the format the pool is built for', () => {
   );
   assert.match(
     challengeCommand({ ...base, gens: [6], doubles: false }),
-    /^\/challenge \[Gen 6\] Anything Goes @@@ /,
+    /^\/challenge \[Gen 6\] OU @@@ /,
   );
+});
+
+test('every ladder offered is a real Showdown format with the same name', () => {
+  for (const format of SHOWDOWN_FORMATS) {
+    const real = Dex.formats.get(format.id);
+    assert.equal(real.exists, true, `${format.id} is not a Showdown format`);
+    assert.equal(real.name, format.name, format.id);
+    assert.equal(real.gameType === 'doubles', format.doubles, format.id);
+    // The pool and the challenge have to name the same dex.
+    assert.equal(Number(real.mod.slice(3)), format.gen, format.id);
+  }
+});
+
+test('a generated box passes Showdown\u2019s validator for the ladder it names', () => {
+  // One ladder per generation, doubles where the generation has one, plus the two
+  // that used to produce banned picks (Gen 3 ban list, Gen 8 Shadow Tag).
+  const ladders: Array<[number, string]> = [
+    [1, 'gen1ubers'],
+    [2, 'gen2ou'],
+    [3, 'gen3doublesou'],
+    [6, 'gen6vgc2016'],
+    [7, 'gen7doublesou'],
+    [8, 'gen8doublesou'],
+    [9, 'gen9doublesou'],
+    [9, 'gen9uu'],
+  ];
+  for (const [gen, id] of ladders) {
+    const rules = formatRules(id);
+    const settings = clampSettings(
+      { ...base, gens: [gen], doubles: Dex.formats.get(id).gameType === 'doubles' },
+      rules,
+    );
+    const { boxes, problems } = generateLegal(settings, datasetFor(gen), id, rules, `legal|${id}`);
+    assert.equal(boxes[0].mons.length, settings.size, `${id}: ${boxes[0].failure?.reason ?? 'short box'}`);
+    assert.deepEqual(problems[0], [], `${id} is not legal`);
+  }
+});
+
+test('the ladder\u2019s ban list keeps banned picks out of the box', () => {
+  // [Gen 3] Doubles OU bans Swagger and Quick Claw; both used to appear.
+  const rules = formatRules('gen3doublesou');
+  const settings = clampSettings({ ...base, size: 6, gens: [3], doubles: true }, rules);
+  const { boxes } = generateLegal(settings, datasetFor(3), 'gen3doublesou', rules, 'bans|gen3doublesou');
+  for (const mon of boxes[0].mons) {
+    assert.notEqual(mon.item, 'Quick Claw', `${mon.species} holds a banned item`);
+    assert.ok(!mon.moves.includes('Swagger'), `${mon.species} has a banned move`);
+  }
+});
+
+test('a ladder\u2019s own bans turn the conflicting settings off', () => {
+  const vgc = formatRules('gen6vgc2016');
+  const fitted = clampSettings(
+    {
+      ...base,
+      gens: [6],
+      doubles: true,
+      legendary: { ...base.legendary, mythical: { min: 1, max: 2 }, restricted: { min: 0, max: 5 } },
+    },
+    vgc,
+  );
+  // Flat Rules bans mythicals, and the ladder allows two Restricted Legendaries.
+  assert.deepEqual(fitted.legendary.mythical, { min: 0, max: 0 });
+  assert.equal(fitted.legendary.restricted.max, 2);
 });
 
 test('the paste level matches the ladder the format names', () => {
@@ -646,32 +722,94 @@ test('a Gen 1 pool builds a full box without held items', () => {
   assert.ok(!exportPaste(box, 1, 100).includes(' @ '));
 });
 
+test('a box that cannot be filled fails loudly instead of returning a short team', () => {
+  // Two species cannot fill a four-mon box, because a box never repeats a species.
+  const gen1 = readJson<Dataset>('gen1.json');
+  const keep = ['Dragonite', 'Snorlax'];
+  const ds: Dataset = {
+    ...gen1,
+    species: Object.fromEntries(keep.map((name) => [name, gen1.species[name]])),
+    learnsets: Object.fromEntries(keep.map((name) => [name, gen1.learnsets[name]])),
+    items: readJson<Record<string, { gen: number }>>('items.json'),
+    scores: readJson<Dataset['scores']>('scoring.json'),
+  };
+  const [box] = generate({ ...base, size: 4, gens: [1], doubles: false }, ds, 'short-box');
+  assert.equal(box.mons.length, 0, 'a partial box must not be handed back as a team');
+  assert.ok(box.failure, 'the box should carry a failure reason');
+  assert.equal(box.failure.requested, 4);
+  assert.ok(box.failure.built < 4);
+  assert.match(box.failure.reason, /^only \d+ of 4 slots could be filled/);
+});
+
 test('a generation with no doubles ladder falls back to singles', () => {
   const format = showdownFormat({ ...base, gens: [1], doubles: true });
   assert.equal(format.gen, 1);
   assert.equal(format.doubles, false);
-  assert.equal(format.name, '[Gen 1] Ubers');
+  assert.equal(format.name, '[Gen 1] OU');
 });
 
-test('legendary flags follow the settings instead of being unconditional', () => {
-  const none = { restricted: { min: 0, max: 0 }, subLegendary: { min: 0, max: 0 }, ultraBeast: { min: 0, max: 0 }, mythical: { min: 0, max: 0 } };
-  const plain = challengeCommand({ ...base, gens: [9], doubles: false, legendary: none });
-  assert.ok(plain.includes('Flat Rules'));
-  assert.ok(!plain.includes('+ Mythical'));
-  assert.ok(!plain.includes('+ Restricted Legendary'));
+test('the challenge leaves legality to the ladder instead of relaxing it', () => {
+  // The box is now validated against the format, so there is nothing to negotiate:
+  // no `! Obtainable`, no `+ Mythical` / `+ Restricted Legendary`, and no forced
+  // `Flat Rules`. Only the draft league's own two battle settings remain.
+  const command = challengeCommand({ ...base, gens: [9], doubles: false });
+  assert.match(command, /^\/challenge \[Gen 9\] OU @@@ Best Of = 3, Force Open Team Sheets$/);
+  for (const flag of ['! Obtainable', '+ Mythical', '+ Restricted Legendary', 'Flat Rules', '! Item Clause']) {
+    assert.ok(!command.includes(flag), `${flag} should not be in the challenge`);
+  }
+});
 
-  const open = challengeCommand({
-    ...base,
-    gens: [9],
-    doubles: false,
-    legendary: {
-      ...none,
-      restricted: { min: 0, max: 1 },
-      mythical: { min: 0, max: 1 },
-    },
-  });
-  assert.ok(open.includes('+ Mythical'));
-  assert.ok(open.includes('+ Restricted Legendary'));
+test('the ladder the picker chose is kept, not just its generation', () => {
+  // Gen + game type alone always resolve to the first singles ladder (OU), which
+  // used to make every tier pick silently reopen as OU.
+  assert.equal(showdownFormat({ ...base, formatId: 'gen2zu', gens: [2], doubles: false }).name, '[Gen 2] ZU');
+  assert.equal(showdownFormat({ ...base, formatId: '', gens: [2], doubles: false }).name, '[Gen 2] OU');
+
+  // The id rides in the link, so a shared settings link reopens the same ladder.
+  const restored = parseSettings(`#${serializeSettings({ ...base, formatId: 'gen9uu', gens: [9], doubles: false })}`);
+  assert.equal(restored.formatId, 'gen9uu');
+  assert.equal(restored.doubles, false);
+});
+
+test('a low-ceiling ladder is score-exempt, and the switch works everywhere', () => {
+  assert.equal(showdownFormat({ ...base, formatId: 'gen2zu', gens: [2], doubles: false }).forceSkipScore, true);
+  assert.equal(
+    showdownFormat({ ...base, formatId: 'gen9doublesou', gens: [9], doubles: true }).forceSkipScore,
+    false,
+  );
+  assert.equal(scoreSkipped({ ...base, formatId: 'gen2zu', gens: [2], doubles: false, skipScore: false }), true);
+  assert.equal(
+    scoreSkipped({ ...base, formatId: 'gen9doublesou', gens: [9], doubles: true, skipScore: true }),
+    true,
+  );
+  assert.equal(
+    scoreSkipped({ ...base, formatId: 'gen9doublesou', gens: [9], doubles: true, skipScore: false }),
+    false,
+  );
+
+  // The switch rides in the link; a ladder's own exemption is derivable, so it isn't.
+  const withSwitch = parseSettings(
+    `#${serializeSettings({ ...base, formatId: 'gen9doublesou', gens: [9], doubles: true, skipScore: true })}`,
+  );
+  assert.equal(withSwitch.skipScore, true);
+  assert.equal(parseSettings(`#${serializeSettings({ ...base, formatId: 'gen2zu', gens: [2], doubles: false })}`).skipScore, false);
+});
+
+test('an exempt ladder fills a ten-mon box with the score band off', () => {
+  const rules = formatRules('gen2zu');
+  const settings = clampSettings(
+    { ...base, size: 10, formatId: 'gen2zu', gens: [2], doubles: false, skipScore: true },
+    rules,
+  );
+  const { boxes, problems } = generateLegal(settings, datasetFor(2), 'gen2zu', rules, 'score|gen2zu');
+  assert.equal(boxes[0].mons.length, 10, boxes[0].failure?.reason);
+  assert.deepEqual(problems[0], [], 'the exempt box still has to be legal');
+  // The band really is off: sets under 55 - 10% are accepted.
+  assert.ok(
+    boxes[0].mons.some((mon) => mon.score < 49.5),
+    'every set still cleared the target band',
+  );
+  for (const mon of boxes[0].mons) assert.equal(mon.moves.length, 4, `${mon.species} is not a full moveset`);
 });
 
 test('a Terastal slot only exists in a Gen 9 pool', () => {

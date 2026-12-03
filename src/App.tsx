@@ -11,13 +11,15 @@ import {
   serializeSettings,
   shareUrl,
 } from './config.ts';
-import { generate, reroll } from './scoring/engine.ts';
+import { reroll, type LegalityFilter } from './scoring/engine.ts';
+import type { FormatRules } from './scoring/legal.ts';
 import { parsePaste } from './import.ts';
 import {
   SHOWDOWN_FORMATS,
   challengeCommand,
   exportPaste,
   formatsForGen,
+  scoreSkipped,
   showdownFormat,
   type ShowdownFormat,
 } from './scoring/format.ts';
@@ -116,7 +118,7 @@ function FormatPicker({ settings, onChange }: {
       value={showdownFormat(settings).id}
       onChange={(event) => {
         const next = SHOWDOWN_FORMATS.find((format) => format.id === event.target.value);
-        if (next) onChange(next);
+        if (next) onChange({ ...next });
       }}
     >
       {AVAILABLE_GENERATIONS.map((gen) => (
@@ -185,6 +187,7 @@ function FiltersMenu({ settings, update }: {
     [settings.itemClause, true],
     [settings.uniqueAcrossBoxes, false],
     [settings.fullyEvolvedOnly, false],
+    [settings.skipScore, false],
   ];
   const ranges: Array<[GimmickRange, GimmickRange]> = [
     [settings.legendary.restricted, LEGENDARY_DEFAULTS.restricted],
@@ -240,6 +243,12 @@ function FiltersMenu({ settings, update }: {
                 label="Fully evolved only"
                 checked={settings.fullyEvolvedOnly}
                 onChange={(fullyEvolvedOnly) => update({ fullyEvolvedOnly })}
+              />
+              <Toggle
+                label="Ignore target score"
+                hint="Build the best complete set a species can, instead of only sets inside the target's ±10% band"
+                checked={settings.skipScore}
+                onChange={(skipScore) => update({ skipScore })}
               />
               <p className="filter-section">Legendary classes</p>
               <GimmickRow
@@ -467,14 +476,14 @@ function BoxPanel({ box, settings, onCopied, onReroll, onImport, isSpecies }: {
         </button>
         <div className="actions">
           {/* Importing belongs to one box, not the page: a two-box draft needs
-              each player's team pasted into its own box. */}
+              each player's paste goes into its own box. */}
           <button type="button" className="ghost" onClick={onImport}>
-            Import team
+            Import box
           </button>
-          <CopyButton text={exportPaste(box, format.gen, format.level)} label="team" onCopied={onCopied} />
+          <CopyButton text={exportPaste(box, format.gen, format.level)} label="box" onCopied={onCopied} />
           <OpenInShowdown
             text={exportPaste(box, format.gen, format.level)}
-            label="team"
+            label="box"
             url={`${SHOWDOWN}/teambuilder`}
             buttonLabel="Open in Showdown"
           />
@@ -491,7 +500,11 @@ function BoxPanel({ box, settings, onCopied, onReroll, onImport, isSpecies }: {
 
           {box.rejected.length > 0 && (
             <details className="rejected">
-              <summary>{box.rejected.length} species couldn&apos;t reach the target and were skipped</summary>
+              <summary>
+                {box.rejected.length} species{' '}
+                {settings.skipScore ? 'could not build a usable set' : "couldn't reach the target"} and were
+                skipped
+              </summary>
               <p>{box.rejected.join(', ')}</p>
             </details>
           )}
@@ -537,6 +550,10 @@ export default function App() {
   }, [toast]);
 
   const [generated, setGenerated] = useState<{ settings: Settings; boxes: DraftBox[] } | null>(null);
+  // Showdown's rules for the ladder on screen, loaded with it. Kept for re-rolls
+  // so a replacement mon is drawn subject to the same bans as the box was.
+  const [legal, setLegal] = useState<{ formatId: string; rules: FormatRules; filter: LegalityFilter } | null>(null);
+  const [checking, setChecking] = useState(false);
 
   // A share link already contains the box, so show it straight away instead of
   // making the recipient press generate and wonder whether they got the same one.
@@ -546,7 +563,7 @@ export default function App() {
     if (boxes) setGenerated({ settings, boxes });
   }, [dataset, shared, generated, settings]);
 
-  const regenerate = () => {
+  const regenerate = async () => {
     if (!dataset) return;
     // A shared box can't be generated again — it only exists in the link — so
     // replacing it is worth a question rather than a click you can't undo.
@@ -554,11 +571,50 @@ export default function App() {
       return;
     }
     setPayload(null);
-    // Every press is a fresh roll: nothing about the box is derivable from the URL.
-    setGenerated({ settings, boxes: generate(settings, dataset) });
+    setChecking(true);
+    try {
+      // Loaded on the first press, so a visitor who never generates doesn't pay
+      // for the validator. The chunk is cached after that.
+      const showdown = await import('./scoring/legal.ts');
+      const format = showdownFormat(settings);
+      const rules = showdown.formatRules(format.id);
+      // The ladder has the last word on settings: a box can't ask for mythicals a
+      // VGC ladder bans, or for a third restricted legend it doesn't allow.
+      const fitted = showdown.clampSettings(settings, rules);
+      // A ladder whose sets cannot reach the target generates with the band off;
+      // the switch can turn it off for any ladder. Kept with the box so re-rolls
+      // draw under the same rule.
+      const boxSettings = { ...fitted, skipScore: scoreSkipped({ ...fitted, formatId: format.id }) };
+      const filter = showdown.legalityFilter(rules, format.doubles);
+      const { boxes: built, problems } = showdown.generateLegal(boxSettings, dataset, format.id, rules);
+      // Showdown's own verdict on the exported paste. A slot it rejects is re-drawn
+      // by generateLegal; anything still wrong is reported with its wording, never
+      // trimmed out of the box and never silently patched.
+      const boxes = built.map((box, index) => {
+        if (box.failure || problems[index].length === 0) return box;
+        return {
+          ...box,
+          mons: [],
+          failure: {
+            reason: `Showdown rejected this box for ${format.name}: ${problems[index].join('; ')}`,
+            requested: fitted.size,
+            built: box.mons.length,
+          },
+        };
+      });
+      setLegal({ formatId: format.id, rules, filter });
+      if (serializeSettings(fitted) !== serializeSettings(settings)) setSettings(fitted);
+      // Every press is a fresh roll: nothing about the box is derivable from the URL.
+      setGenerated({ settings: boxSettings, boxes });
+    } finally {
+      setChecking(false);
+    }
   };
 
   const dirty = generated !== null && serializeSettings(generated.settings) !== serializeSettings(settings);
+  // A score-exempt ladder shows the target as off before anything is generated.
+  const boxFormat = showdownFormat(settings);
+  const scoreOff = scoreSkipped(settings);
 
   // A shared payload stays in the address bar while it is what's on screen, so the
   // link can be passed on. Once the visitor makes a box of their own, the payload is
@@ -577,16 +633,18 @@ export default function App() {
   // them re-rolls — which is the point.
   const rerollSlot = (slot: number) => {
     if (!dataset || !generated) return;
+    const format = showdownFormat(generated.settings);
+    const filter = legal?.formatId === format.id ? legal.filter : undefined;
     let boxes = generated.boxes;
     for (let index = 0; index < boxes.length; index += 1) {
-      boxes = reroll(generated.settings, dataset, boxes, index, slot) ?? boxes;
+      boxes = reroll(generated.settings, dataset, boxes, index, slot, filter) ?? boxes;
     }
     setPayload(null);
     setGenerated({ ...generated, boxes });
   };
 
   // The import is the fallback for a box too big for a link: it reads the same
-  // text the Copy team button writes, so a 60-mon draft can travel as a paste.
+  // text the Copy box button writes, so a 60-mon draft can travel as a paste.
   // It fills the box it was opened from and leaves the other one alone, so the
   // two sides of a two-box draft can be pasted in separately.
   const runImport = () => {
@@ -626,7 +684,7 @@ export default function App() {
           <button
             type="button"
             className="primary"
-            disabled={!dataset}
+            disabled={!dataset || checking}
             title={dirty ? 'Settings changed since this box was generated' : undefined}
             onClick={regenerate}
           >
@@ -641,7 +699,8 @@ export default function App() {
             label="share link"
             buttonLabel="Share Link"
             onCopied={setToast}
-            disabled={!generated}
+            // A failed box has no contents to share, and half a draft is not a link.
+            disabled={!generated || generated.boxes.some((box) => box.failure)}
           />
         </div>
       </header>
@@ -668,21 +727,28 @@ export default function App() {
           <span className="group-label">Format</span>
           <FormatPicker
             settings={settings}
-            onChange={(format) => update({ gens: [format.gen], doubles: format.doubles })}
+            onChange={(format) => update({ formatId: format.id, gens: [format.gen], doubles: format.doubles })}
           />
         </div>
 
         <div className="group">
-          <span className="group-label">Target score {settings.target}</span>
+          <span className="group-label">Target score {scoreOff ? 'off' : settings.target}</span>
           <input
             type="range"
             min={45}
             max={65}
             step={1}
             value={settings.target}
+            disabled={scoreOff}
             onChange={(event) => update({ target: Number(event.target.value) })}
           />
         </div>
+
+        {boxFormat.forceSkipScore && (
+          <p className="range-hint">
+            {boxFormat.name} can&apos;t reach the target score, so sets aren&apos;t filtered by it here.
+          </p>
+        )}
 
         <FiltersMenu settings={settings} update={update} />
 
@@ -705,6 +771,7 @@ export default function App() {
 
       {error && <p className="error">Could not load the dataset: {error}</p>}
       {!dataset && !error && <p className="loading">Loading Pokémon data…</p>}
+      {checking && <p className="loading">Checking the box against {showdownFormat(settings).name}…</p>}
 
       {dataset && !generated && (
         <p className="empty">
@@ -714,18 +781,34 @@ export default function App() {
       )}
 
       {/* Each box is rendered with the settings it was generated from, so the
-          challenge string always matches what is on screen. */}
-      {generated?.boxes.map((box, index) => (
-        <BoxPanel
-          key={index}
-          box={box}
-          settings={generated.settings}
-          onCopied={setToast}
-          onReroll={rerollSlot}
-          onImport={() => setImportTarget(index)}
-          isSpecies={(name) => Boolean(dataset?.species[name])}
-        />
-      ))}
+          challenge string always matches what is on screen. A box that could not be
+          completed shows why instead of a partial box. */}
+      {generated?.boxes.map((box, index) =>
+        box.failure ? (
+          <section className="box" key={index}>
+            <header>
+              <h2>{box.label}</h2>
+              <span className="count">
+                {box.failure.built} of {box.failure.requested}
+              </span>
+            </header>
+            <p className="error">
+              Couldn&apos;t build this box: {box.failure.reason} Change the target score, the box size or
+              the format, then generate again.
+            </p>
+          </section>
+        ) : (
+          <BoxPanel
+            key={index}
+            box={box}
+            settings={generated.settings}
+            onCopied={setToast}
+            onReroll={rerollSlot}
+            onImport={() => setImportTarget(index)}
+            isSpecies={(name) => Boolean(dataset?.species[name])}
+          />
+        ),
+      )}
 
       <footer className="note">
         <p>
@@ -737,11 +820,11 @@ export default function App() {
       </footer>
 
       {importTarget !== null && generated && (
-        <div className="modal" role="dialog" aria-label="Import a team">
+        <div className="modal" role="dialog" aria-label="Import a box">
           <div className="modal-body">
             <h2>Import into {generated.boxes[importTarget]?.label ?? 'this box'}</h2>
             <p className="hint">
-              Paste Showdown team text — the same text the Copy team button writes. It replaces the
+              Paste Showdown text — the same text the Copy box button writes. It replaces the
               contents of this box and leaves the other one alone. Imported sets keep their species,
               item, ability, nature, EVs and moves, and are scored the same way as a generated set.
             </p>

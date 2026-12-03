@@ -36,6 +36,18 @@ export const NATURE_CHART: readonly (readonly string[])[] = [
   ['Timid', 'Hasty', 'Jolly', 'Naive', 'Serious'],
 ];
 
+/** What the ladder forbids. Kept as plain predicates rather than the format's own
+ *  types so the engine never pulls Showdown's dex into the main bundle: the
+ *  caller builds one of these from the rule table (see `legal.ts`). */
+export interface LegalityFilter {
+  species(mon: SpeciesData, species: string): boolean;
+  item(item: string): boolean;
+  ability(ability: string): boolean;
+  move(move: string): boolean;
+  /** False for a ladder that bans unreleased Hidden Abilities (`-unreleased`). */
+  hiddenAbilities: boolean;
+}
+
 interface SlotArgs {
   settings: Settings;
   dataset: Dataset;
@@ -48,6 +60,10 @@ interface SlotArgs {
   crystalList: Array<{ name: string; type: string }>;
   /** What this slot is meant to carry. */
   plan: SlotPlan;
+  /** The species the ladder allows, filtered once per box. */
+  pool: Array<[string, SpeciesData]>;
+  /** What the ladder forbids, when generating for one. */
+  filter?: LegalityFilter;
 }
 
 interface SpeciesPick {
@@ -83,9 +99,10 @@ function buildItemList(dataset: Dataset, settings: Settings): string[] {
   const usable = (item: string): boolean => {
     const meta = dataset.items?.[item];
     if (!meta) return true;
-    // The challenge names one generation, so an item from a later one would be
-    // rejected by it. Not optional: the box and the challenge have to match.
-    if (meta.gen > formatGen) return false;
+    // The challenge names one generation, so an item that generation can't obtain
+    // would be rejected by it. Not optional: box and challenge have to match.
+    // `gens` covers items released later than the generation they were added in.
+    if (meta.gens ? !meta.gens.includes(formatGen) : meta.gen > formatGen) return false;
     // Gimmick items need their form/move pairing, which doesn't exist yet.
     // Mega stones, Z-Crystals and form items (plates, memories) only ever arrive on
     // the mon that needs them, so they never come out of the shuffle.
@@ -114,6 +131,7 @@ function drawItem(args: SlotArgs, mon: SpeciesData): string {
   for (let step = 0; step < itemList.length; step += 1) {
     const item = itemList[(start + step) % itemList.length];
     if (item === 'Eviolite' && !mon.hasEvos) continue;
+    if (args.filter && !args.filter.item(item)) continue;
     if (settings.itemClause && usedItems.has(item)) continue;
     return item;
   }
@@ -240,8 +258,7 @@ function pickSpecies(args: SlotArgs): SpeciesPick | null {
   // identical, but one taken species shifts no indices, so re-rolling one slot
   // cannot ripple into the rest of the box.
   const pool: SpeciesPick[] = [];
-  for (const species of Object.keys(dataset.species)) {
-    const mon = dataset.species[species];
+  for (const [species, mon] of args.pool) {
     if (settings.fullyEvolvedOnly && mon.hasEvos) continue;
     // Legendaries are planned per slot like gimmicks, so a minimum is a guarantee
     // and an unplanned slot never picks one by accident.
@@ -405,8 +422,17 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
     // --- ability
     let ability = pick.ability ?? '';
     if (ability === '') {
-      const options = mon.abilities.filter((a) => a !== '');
-      ability = options[rng.int(options.length) - 1] ?? '';
+      // A ladder can ban an ability outright (Shadow Tag, Commander, Sand Veil) or
+      // ban unreleased Hidden Abilities. Gen 1-2 have no abilities at all, which is
+      // not a failure; a species whose every ability is banned is.
+      const known = mon.abilities.filter((a) => a !== '');
+      const options = mon.abilities.filter(
+        (option, index) =>
+          option !== '' &&
+          (!args.filter || (args.filter.ability(option) && !(index === 2 && !args.filter.hiddenAbilities))),
+      );
+      if (known.length > 0 && options.length === 0) continue;
+      ability = options.length > 0 ? (options[rng.int(options.length) - 1] ?? '') : '';
     }
     const abilityScore = scoreOfAbility(settings, dataset, ability) * CONSTANTS.ABILITY_MODIFIER;
     const abilityBoost = scores.abilityBoosts[ability];
@@ -517,6 +543,9 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
     for (const moveName of learnset) {
       const moveData = dataset.moves[moveName];
       if (!moveData) continue;
+      // Banned moves are dropped before scoring, not scored to zero: a ladder that
+      // forbids Swagger should not let it eat a slot and skew the rest of the set.
+      if (args.filter && !args.filter.move(moveName)) continue;
 
       let accuracy = typeof moveData.accuracy === 'number' ? moveData.accuracy : 1;
       if (accuracy === 1 || ability === 'No Guard') accuracy = 100;
@@ -880,7 +909,12 @@ function buildSet(args: SlotArgs, pick: SpeciesPick): DraftMon | null {
     // A bare set is only a failure when an item was on offer; Gen 1 hands out none.
     const itemOk = item === '' || !(itemScore === 0 && ability !== 'Klutz' && !itemTookEffect);
 
-    if (target * 0.9 <= totalScore && totalScore <= target * 1.1 && itemOk && moveSanity) {
+    // With the score off the band is not applied, but a set still has to be a
+    // complete, sane one: four moves (a one-move set is not a moveset), a usable
+    // item, and no setup move it cannot use. The target keeps guiding move choice.
+    const inBand = settings.skipScore || (target * 0.9 <= totalScore && totalScore <= target * 1.1);
+    const complete = !settings.skipScore || moveList.length === 4;
+    if (inBand && complete && itemOk && moveSanity) {
       return {
         species,
         baseSpecies: mon.base,
@@ -925,6 +959,72 @@ function generateSlot(args: SlotArgs): DraftMon | null {
   return null;
 }
 
+/** Why a slot could not be filled. A box with a hole in it isn't a draft box, so
+ *  generation is abandoned and this is what the player sees instead. */
+function failureReason(
+  settings: Settings,
+  plan: SlotPlan[],
+  allSpecies: SpeciesData[],
+  blocked: ReadonlySet<string>,
+  built: number,
+): string {
+  const wanted = (test: (slot: SlotPlan) => boolean): number => plan.filter(test).length;
+  const shortfalls: string[] = [];
+  const short = (asked: number, have: number, one: string, many: string): void => {
+    if (asked > have) {
+      shortfalls.push(
+        `${asked} slot${asked === 1 ? '' : 's'} asked for ${asked === 1 ? one : many} but the pool has ${have}`,
+      );
+    }
+  };
+  short(
+    wanted((slot) => slot.legend === 'restricted'),
+    allSpecies.filter((mon) => mon.restricted).length,
+    'a restricted legend',
+    'restricted legends',
+  );
+  short(
+    wanted((slot) => slot.legend === 'subLegendary'),
+    allSpecies.filter((mon) => mon.subLegendary).length,
+    'a sub-legendary',
+    'sub-legendaries',
+  );
+  short(
+    wanted((slot) => slot.legend === 'ultraBeast'),
+    allSpecies.filter((mon) => mon.ultraBeast).length,
+    'an Ultra Beast',
+    'Ultra Beasts',
+  );
+  short(
+    wanted((slot) => slot.legend === 'mythical'),
+    allSpecies.filter((mon) => mon.mythical).length,
+    'a mythical',
+    'mythicals',
+  );
+  short(wanted((slot) => slot.form === 'mega'), allSpecies.filter((mon) => mon.mega).length, 'a Mega', 'Megas');
+  short(
+    wanted((slot) => slot.form === 'gmax'),
+    allSpecies.filter((mon) => mon.gmax).length,
+    'a Gmax form',
+    'Gmax forms',
+  );
+
+  const missed = settings.skipScore
+    ? 'a complete set could not be built'
+    : `no set reached ${settings.target} ±10%`;
+  const skipped = [...blocked].slice(0, 8).join(', ');
+  const parts = [
+    `only ${built} of ${settings.size} slots could be filled`,
+    ...shortfalls,
+    blocked.size > 0
+      ? `${blocked.size} species were tried and skipped because ${missed}${
+          skipped ? ` (${skipped}${blocked.size > 8 ? ', …' : ''})` : ''
+        }`
+      : `the pool ran out of species after ${built} slot${built === 1 ? '' : 's'}, since a box never repeats a species`,
+  ];
+  return `${parts.join('; ')}.`;
+}
+
 export function generateBox(
   settings: Settings,
   dataset: Dataset,
@@ -932,6 +1032,7 @@ export function generateBox(
   excludedSpecies: ReadonlySet<string> = new Set(),
   excludedItems: ReadonlySet<string> = new Set(),
   seed: string = randomSeed(),
+  filter?: LegalityFilter,
 ): DraftBox {
   const usedSpecies = new Set(excludedSpecies);
   const usedItems = new Set(excludedItems);
@@ -941,8 +1042,10 @@ export function generateBox(
   const formatGen = formatGeneration(settings);
   const crystalList = buildCrystalList(dataset, formatGen);
   // A plan can only ask for what the pool can supply: a Gen 6 box has no Gmax
-  // formes, so those slots would burn attempts and shrink the box.
-  const allSpecies = Object.values(dataset.species);
+  // formes, so those slots would burn attempts and shrink the box. The ladder's
+  // bans are applied here too, so a VGC box never plans a mythical it can't have.
+  const pool = Object.entries(dataset.species).filter(([name, mon]) => !filter || filter.species(mon, name));
+  const allSpecies = pool.map(([, mon]) => mon);
   const available = {
     mega: allSpecies.some((mon) => mon.mega),
     gmax: allSpecies.some((mon) => mon.gmax),
@@ -959,10 +1062,7 @@ export function generateBox(
     makeRng(`${seed}|${boxIndex}|plan`),
     available,
   );
-  let consecutiveFailures = 0;
-
   for (let slot = 0; slot < settings.size; slot += 1) {
-    if (consecutiveFailures >= 10) break;
     const args: SlotArgs = {
       settings,
       dataset,
@@ -973,6 +1073,8 @@ export function generateBox(
       itemList,
       crystalList,
       plan: plan[slot] ?? { tera: false },
+      pool,
+      filter,
     };
     // If what the slot was planned to carry can't be built (no Gmax formes in this
     // generation, every mythical already taken), fall back to a plain slot rather
@@ -980,10 +1082,20 @@ export function generateBox(
     const planned = Boolean(args.plan.form || args.plan.tera || args.plan.legend);
     const mon = generateSlot(args) ?? (planned ? generateSlot({ ...args, plan: { tera: false } }) : null);
     if (!mon) {
-      consecutiveFailures += 1;
-      continue;
+      // A box with a hole in it is not a draft box: abandon it and say what ran
+      // out, instead of handing back something that can't field a team.
+      return {
+        label: boxLabel(settings, boxIndex),
+        mons: [],
+        plan,
+        rejected: [...blocked].sort(),
+        failure: {
+          reason: failureReason(settings, plan, allSpecies, blocked, mons.length),
+          requested: settings.size,
+          built: mons.length,
+        },
+      };
     }
-    consecutiveFailures = 0;
     mons.push(mon);
     usedSpecies.add(familyOf(dataset, mon.species));
     if (settings.itemClause && mon.item) usedItems.add(mon.item);
@@ -1022,6 +1134,7 @@ function rollSlot(
   excludeItems: ReadonlySet<string>,
   plan: SlotPlan = { tera: false },
   seed: string = randomSeed(),
+  filter?: LegalityFilter,
 ): DraftMon | null {
   const args: SlotArgs = {
     settings,
@@ -1034,6 +1147,8 @@ function rollSlot(
     crystalList: buildCrystalList(dataset, formatGeneration(settings)),
     // The re-rolled slot keeps the gimmick it was planned to carry.
     plan,
+    pool: Object.entries(dataset.species).filter(([name, mon]) => !filter || filter.species(mon, name)),
+    filter,
   };
   return generateSlot(args);
 }
@@ -1048,6 +1163,7 @@ export function reroll(
   boxes: DraftBox[],
   boxIndex: number,
   slot: number,
+  filter?: LegalityFilter,
 ): DraftBox[] | null {
   const box = boxes[boxIndex];
   if (!box || slot >= box.mons.length) return null;
@@ -1069,10 +1185,10 @@ export function reroll(
   let replacement: DraftMon | null = null;
   for (let attempt = 1; attempt <= 6 && !replacement; attempt += 1) {
     replacement =
-      rollSlot(settings, dataset, boxIndex, slot, attempt, excludeSpecies, excludeItems, planned, seed) ??
+      rollSlot(settings, dataset, boxIndex, slot, attempt, excludeSpecies, excludeItems, planned, seed, filter) ??
       // The gimmick couldn't be rebuilt (no matching mon or move left), so fall
       // back to a plain slot rather than leaving the old mon in place.
-      rollSlot(settings, dataset, boxIndex, slot, attempt + 500, excludeSpecies, excludeItems, { tera: false }, seed);
+      rollSlot(settings, dataset, boxIndex, slot, attempt + 500, excludeSpecies, excludeItems, { tera: false }, seed, filter);
   }
   if (!replacement) return null;
 
@@ -1087,7 +1203,12 @@ export function reroll(
 /** Generates every box the settings ask for. The seed is a local detail: it is
  *  fresh on every call and never leaves the page, so two people pressing the
  *  same button get different boxes. */
-export function generate(settings: Settings, dataset: Dataset, seed: string = randomSeed()): DraftBox[] {
+export function generate(
+  settings: Settings,
+  dataset: Dataset,
+  seed: string = randomSeed(),
+  filter?: LegalityFilter,
+): DraftBox[] {
   const boxes: DraftBox[] = [];
   for (let i = 0; i < settings.boxes; i += 1) {
     const excludedSpecies = new Set<string>();
@@ -1096,7 +1217,7 @@ export function generate(settings: Settings, dataset: Dataset, seed: string = ra
         for (const mon of box.mons) excludedSpecies.add(familyOf(dataset, mon.species));
       }
     }
-    boxes.push(generateBox(settings, dataset, i, excludedSpecies, new Set(), seed));
+    boxes.push(generateBox(settings, dataset, i, excludedSpecies, new Set(), seed, filter));
   }
   return boxes;
 }

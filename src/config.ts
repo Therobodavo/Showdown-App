@@ -2,7 +2,7 @@
 // here, the other player cannot reproduce the box.
 import type { Dataset, DraftBox, GimmickRange, Settings } from './data/types.ts';
 import { encodeBoxes } from './share.ts';
-import { showdownFormat } from './scoring/format.ts';
+import { impliedFormat, showdownFormat } from './scoring/format.ts';
 
 export const DEFAULT_SIZE = 10;
 /** Newest generation, so the default box and the default challenge describe the
@@ -67,6 +67,8 @@ export function defaultSettings(): Settings {
       total: { ...GIMMICK_DEFAULTS.total },
     },
     labels: ['', ''],
+    formatId: '',
+    skipScore: false,
     gens: [DEFAULT_GEN],
   };
 }
@@ -149,6 +151,9 @@ export function parseSettings(hash: string): Settings {
       total: parseRange(params.get('gt'), GIMMICK_DEFAULTS.total, size),
     },
     labels: [params.get('p1') ?? '', params.get('p2') ?? ''],
+    // `f` is the ladder id. Older links only carry its generation and game type.
+    formatId: params.get('f') ?? '',
+    skipScore: flag('ns', false),
     gens: [parseGen(params.get('gs'))],
   };
   return normalizeSettings(settings);
@@ -159,7 +164,7 @@ export function parseSettings(hash: string): Settings {
  *  resolved, so a generated box and its challenge can never disagree. */
 export function normalizeSettings(settings: Settings): Settings {
   const format = showdownFormat(settings);
-  return { ...settings, gens: [format.gen], doubles: format.doubles };
+  return { ...settings, formatId: format.id, gens: [format.gen], doubles: format.doubles };
 }
 
 /** Only non-default values are written, so short links stay short. */
@@ -199,6 +204,14 @@ export function serializeSettings(settings: Settings): string {
   }
   if (settings.labels[0].trim()) params.set('p1', settings.labels[0].trim());
   if (settings.labels[1].trim()) params.set('p2', settings.labels[1].trim());
+  // ZU, UU and Anything Goes share a generation and game type with OU, so the
+  // ladder id has to travel whenever gen + doubles alone would name another one.
+  if (settings.formatId && settings.formatId !== impliedFormat(settings).id) {
+    params.set('f', settings.formatId);
+  }
+  // A score-exempt ladder implies this, so only a switch the player flipped is
+  // written; old links simply resolve it from the ladder.
+  if (settings.skipScore && !showdownFormat(settings).forceSkipScore) params.set('ns', '1');
   return params.toString();
 }
 

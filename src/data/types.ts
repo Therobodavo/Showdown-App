@@ -7,6 +7,11 @@ export interface SpeciesData {
   abilities: [string, string, string];
   baseStats: { hp: number; atk: number; def: number; spa: number; spd: number; spe: number };
   hasEvos: boolean;
+  /** Showdown's tier for this species in this generation (OU, UU, ZU, …). A
+   *  ladder's ban list is written in these terms (`-tag:duber`). */
+  tier?: string;
+  /** The doubles ladder's separate tier list (DOU, DUU, DUber, …). */
+  doublesTier?: string;
   /** Box legends like Mewtwo and Zacian. Absent when false. */
   restricted?: boolean;
   /** Lesser legends like Articuno and Heatran. Absent when false. */
@@ -87,8 +92,12 @@ export interface AbilityBoost {
 }
 
 export interface ItemData {
-  /** The generation the item arrived in; a pool older than this can't use it. */
+  /** The first generation the item was obtainable in — a pool older than this
+   *  can't use it. */
   gen: number;
+  /** Every generation the item is obtainable in (Enigma Berry is Gen 3 by number
+   *  but unreleased until Gen 4). Absent for the generator's own placeholders. */
+  gens?: number[];
   /** `mega` / `z` mark gimmick items, which need their matching form or move. */
   tags?: string[];
   /** For Z-Crystals: the type of damaging move it powers. */
@@ -153,6 +162,15 @@ export interface Settings {
   /** How many of each gimmick a box may/must carry. `max: 0` turns it off. */
   gimmicks: GimmickSettings;
   labels: [string, string];
+  /** The Showdown ladder the box is built and validated for. Stored explicitly
+   *  because gen + game type alone always resolve to the first ladder of that
+   *  shape (they cannot tell ZU from OU). Empty on links made before the picker
+   *  kept it, and then resolved from `gens`/`doubles`. */
+  formatId: string;
+  /** Do not filter sets by the target's ±10% band: build the best complete set a
+   *  species can, instead of only sets near the tuned target. Forced on for
+   *  ladders whose ceiling is below the target (see `SCORE_EXEMPT_FORMATS`). */
+  skipScore: boolean;
   /** The format's generation, which is also the pool's: one generation, because a
    *  Showdown challenge can only name one dex. */
   gens: number[];
@@ -187,6 +205,15 @@ export interface DraftMon {
   imported?: boolean;
 }
 
+/** Why a box could not be completed. A short box is not a draft box, so nothing is
+ *  returned for one: this replaces it, and the UI shows the reason. */
+export interface BoxFailure {
+  reason: string;
+  /** Slots the settings asked for, and how many were filled before it stalled. */
+  requested: number;
+  built: number;
+}
+
 export interface DraftBox {
   label: string;
   mons: DraftMon[];
@@ -194,6 +221,8 @@ export interface DraftBox {
   plan?: SlotPlan[];
   /** Species that could not reach the target score and were skipped. */
   rejected: string[];
+  /** Set only when the box is empty because generation could not finish it. */
+  failure?: BoxFailure;
 }
 
 export const WEATHERS = ['sun', 'rain', 'sand', 'hail'] as const;

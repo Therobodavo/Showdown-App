@@ -36,6 +36,54 @@ function toSet(list) {
   return Object.fromEntries((list ?? []).map((key) => [key, true]));
 }
 
+// The raw learnset tables list a move's sources across every generation (`"9M"`,
+// `"3L13"`, …). A format only allows what was obtainable in its own dex: a Gen 9
+// ladder rejects a move whose only sources are Gen 7, and a Gen 3 ladder rejects a
+// Gen 4 tutor move. Keeping only moves with a source in the format's generation is
+// the conservative reading — it can drop a transfer-only option, never add an
+// illegal one.
+//
+// `V` is a Virtual Console transfer, and a move whose only source is one forces the
+// Hidden Ability (the validator enforces that), so from Gen 3 on it is dropped too:
+// a random ability draw would otherwise make half of those sets illegal.
+function learnedInGen(sources, gen) {
+  return (sources ?? []).some((source) => {
+    if (Number.parseInt(source, 10) !== gen) return false;
+    if (gen >= 3 && source.charAt(1) === 'V') return false;
+    return true;
+  });
+}
+
+// A ladder's ban list names tiers (`-tag:duber`), so the tier has to be the tag
+// Showdown uses. Parentheses mean "carried over from an earlier generation" — the
+// validator still counts `(OU)` as OU, and banning OU in a lower tier has to catch
+// it too.
+function tierTag(tier) {
+  if (!tier || tier === 'Illegal') return undefined;
+  return tier.replace(/[()]/g, '');
+}
+
+// Tiers are what a ladder's `-tag:duber` style bans are keyed on, and the doubles
+// ladder's tags differ from the singles ladder's, so both are kept.
+function tierFlags(mon) {
+  return {
+    tier: tierTag(mon.tier),
+    doublesTier: tierTag(mon.doublesTier),
+  };
+}
+
+// An item is only usable in a generation it was obtainable in. `Enigma Berry`
+// arrived in Gen 3 but was unreleased there, so its `gen` (3) is not enough: the
+// generator needs the generations where the dex actually calls it standard.
+function standardGens(name) {
+  const gens = [];
+  for (let gen = 1; gen <= 9; gen += 1) {
+    const item = Dex.forGen(gen).items.get(name);
+    if (item?.exists && !item.isNonstandard) gens.push(gen);
+  }
+  return gens;
+}
+
 function mergeScores(base, more) {
   const merged = { ...base };
   merged.moveScores = { ...base.moveScores, ...more.moveScores };
@@ -63,6 +111,7 @@ function mergeScores(base, more) {
 const gen6Dex = gens.get(6);
 let dropped = 0;
 let tagged = 0;
+let filtered = 0;
 for (const name of Object.keys(gen6.species)) {
   const mon = gen6Dex.species.get(name);
   const draftable =
@@ -78,6 +127,10 @@ for (const name of Object.keys(gen6.species)) {
   const requiredItem = mon.requiredItem ?? mon.requiredItems?.[0];
   const flags = {
     ...legendaryFlags(mon),
+    ...tierFlags(mon),
+    // Owen's dump has the modern ability list (Weezing carries Stench), which a
+    // Gen 6 ladder rejects, so the generation's own list wins.
+    abilities: [mon.abilities[0] ?? '', mon.abilities[1] ?? '', mon.abilities.H ?? ''],
     // Uniqueness counts families, and an item-form pastes as its base species with
     // the item that gives it its type.
     family: mon.baseSpecies !== mon.name ? mon.baseSpecies : undefined,
@@ -88,6 +141,18 @@ for (const name of Object.keys(gen6.species)) {
   if (Object.entries(flags).some(([key, value]) => entry[key] !== value)) {
     gen6.species[name] = { ...entry, ...flags };
     tagged += 1;
+  }
+
+  // Owen's dump predates the per-generation learnset filter, so it carries moves
+  // from later games. Drop everything that Gen 6 itself could not teach.
+  const sources = (await gen6Dex.learnsets.get(mon.name))?.learnset ?? {};
+  const kept = (gen6.learnsets[name] ?? []).filter((moveName) => {
+    const move = gen6Dex.moves.get(moveName);
+    return Boolean(move) && learnedInGen(sources[move.id], 6);
+  });
+  if (kept.length !== (gen6.learnsets[name] ?? []).length) {
+    gen6.learnsets[name] = kept;
+    filtered += 1;
   }
 }
 // Owen's dump predates Mega Evolutions' forms entirely, and Gen 6 is where they
@@ -104,6 +169,7 @@ for (const mon of gen6Dex.species) {
     baseStats: { ...mon.baseStats },
     hasEvos: false,
     ...legendaryFlags(mon),
+    ...tierFlags(mon),
     mega: true,
     base: mon.battleOnly ?? mon.baseSpecies,
     stone,
@@ -113,16 +179,19 @@ for (const mon of gen6Dex.species) {
   const moves = new Set();
   for (const id of Object.keys(learnset?.learnset ?? {})) {
     const move = gen6Dex.moves.get(id);
-    if (move && gen6.scores.moveScores[move.name] !== undefined) moves.add(move.name);
+    if (move && gen6.scores.moveScores[move.name] !== undefined && learnedInGen(learnset.learnset[id], 6)) {
+      moves.add(move.name);
+    }
   }
   gen6.learnsets[mon.name] = [...moves].sort();
   megas += 1;
 }
 
-if (dropped > 0 || tagged > 0 || megas > 0) {
+if (dropped > 0 || tagged > 0 || filtered > 0 || megas > 0) {
   writeFileSync(path.join(outDir, 'gen6.json'), JSON.stringify(gen6));
   console.log(
-    `updated src/data/gen6.json: ${dropped} form(s) dropped, ${tagged} tagged, ${megas} mega form(s) added`,
+    `updated src/data/gen6.json: ${dropped} form(s) dropped, ${tagged} tagged, ` +
+      `${filtered} learnset(s) pruned, ${megas} mega form(s) added`,
   );
 }
 
@@ -138,16 +207,17 @@ const items = {};
 const dexItems = Dex.items;
 
 for (const name of Object.keys(scores.itemScores)) {
-  const entry = dexItems.get(name);
-  items[name] = { gen: entry?.gen ?? 6 };
+  const gens = standardGens(name);
+  items[name] = { gen: gens[0] ?? dexItems.get(name)?.gen ?? 6, ...(gens.length > 0 ? { gens } : {}) };
 }
 for (const [name, entry] of Object.entries(itemExtras)) {
   if (!dexItems.get(name)) {
     console.warn(`items-extra.json: "${name}" is not an item in the dex`);
     continue;
   }
+  const gens = standardGens(name);
   scores.itemScores[name] = entry.score;
-  items[name] = { gen: entry.gen };
+  items[name] = { gen: gens[0] ?? entry.gen, ...(gens.length > 0 ? { gens } : {}) };
 }
 // Mega stones only ever arrive on the mega they belong to, so they stay out of the
 // general pool (the `mega` tag filters them out of drawItem). One score for all of
@@ -156,8 +226,9 @@ const stoneNames = [...new Set(Object.values(stoneForForm))];
 for (const name of stoneNames) {
   const entry = dexItems.get(name);
   if (!entry) continue;
+  const gens = standardGens(name);
   if (scores.itemScores[name] === undefined) scores.itemScores[name] = 4;
-  items[name] = { gen: entry.gen ?? 6, tags: ['mega'] };
+  items[name] = { gen: gens[0] ?? entry.gen ?? 6, ...(gens.length > 0 ? { gens } : {}), tags: ['mega'] };
 }
 
 // Z-Crystals: the generic ones name their type (Electrium Z -> Electric). The
@@ -188,7 +259,7 @@ for (const item of Dex.items.all()) {
   const type = zTypes[item.name.replace(/ Z$/, '')];
   if (!type) continue;
   if (scores.itemScores[item.name] === undefined) scores.itemScores[item.name] = 2;
-  items[item.name] = { gen: 7, tags: ['z'], zType: type };
+  items[item.name] = { gen: 7, gens: [7], tags: ['z'], zType: type };
 }
 
 // A few items are assigned by the generator itself rather than drawn from the
@@ -196,7 +267,10 @@ for (const item of Dex.items.all()) {
 // Figy Berry becomes Iapapa for a nature that dislikes it. Without an entry here
 // they exist in boxes but not in the data, so a shared link can't name them.
 for (const item of [...new Set([...Object.values(scores.boostingItems ?? {}), 'Iapapa Berry'])]) {
-  if (!items[item]) items[item] = { gen: Dex.items.get(item)?.gen ?? 4 };
+  if (!items[item]) {
+    const gens = standardGens(item);
+    items[item] = { gen: gens[0] ?? Dex.items.get(item)?.gen ?? 4, ...(gens.length > 0 ? { gens } : {}) };
+  }
   if (scores.itemScores[item] === undefined) scores.itemScores[item] = 1;
 }
 
@@ -206,7 +280,10 @@ for (const mon of Dex.species.all()) {
   const required = mon.requiredItem ?? mon.requiredItems?.[0];
   if (!required) continue;
   if (scores.itemScores[required] === undefined) scores.itemScores[required] = 2;
-  if (!items[required]) items[required] = { gen: Dex.items.get(required)?.gen ?? 6, tags: ['form'] };
+  if (!items[required]) {
+    const gens = standardGens(required);
+    items[required] = { gen: gens[0] ?? Dex.items.get(required)?.gen ?? 6, ...(gens.length > 0 ? { gens } : {}), tags: ['form'] };
+  }
 }
 
 writeFileSync(path.join(outDir, 'items.json'), JSON.stringify(items));
@@ -309,6 +386,7 @@ for (const num of GENERATIONS) {
       baseStats: { ...mon.baseStats },
       hasEvos: Boolean(mon.evos?.length),
       ...legendaryFlags(mon),
+      ...tierFlags(mon),
       // A Mega is drafted as its base species holding its stone; the form only
       // decides the stats. `base` is what the paste has to name.
       mega: isMega || undefined,
@@ -332,7 +410,7 @@ for (const num of GENERATIONS) {
     const names = new Set();
     for (const moveId of Object.keys(learnset?.learnset ?? {})) {
       const move = gen.moves.get(moveId);
-      if (move && moves[move.name]) names.add(move.name);
+      if (move && moves[move.name] && learnedInGen(learnset.learnset[moveId], num)) names.add(move.name);
     }
     learnsets[mon.name] = [...names].sort();
   }

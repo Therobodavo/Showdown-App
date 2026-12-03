@@ -2,6 +2,7 @@
 // text the player pastes, which is the only integration the site can honestly do.
 import type { DraftBox, Settings } from '../data/types.ts';
 import { STAT_NAMES } from '../data/types.ts';
+import formats from '../data/formats.json' with { type: 'json' };
 
 export function exportMon(mon: DraftBox['mons'][number], formatGen = 6, level = 100): string {
   // Older formats don't have the later machinery: Gen 1 has no held items, and
@@ -36,58 +37,37 @@ export function exportPaste(box: DraftBox, formatGen = 6, level = 100): string {
 
 /** A real Showdown ladder. `gen` is both the format's generation and the pool's. */
 export interface ShowdownFormat {
-  /** Stable key for the picker; the URL only needs `gs` and `fmt`. */
+  /** Stable key for the picker and the challenge; the URL only needs `gs`/`fmt`. */
   id: string;
   /** Exactly what the challenge has to name, e.g. `[Gen 9] Doubles OU`. */
   name: string;
   gen: number;
   doubles: boolean;
   /** The level this ladder plays at. The format decides it, so there is no
-   *  separate level setting: 100 everywhere except VGC 2016, which is 50. */
+   *  separate level setting: 100 everywhere except the VGC ladder, which is 50. */
   level: number;
+  /** This ladder's sets score below the tuned target band, so the band is not
+   *  applied there. Listed in `SCORE_EXEMPT_FORMATS`. */
+  forceSkipScore: boolean;
 }
 
-/** The singles ladder with no bans, so a generated box (it can carry restricted
- *  legends and Megas over the 600 BST cap) is playable as shown. Anything Goes
- *  exists for Gen 4 and 6-9; the rest use Ubers, which is the closest open tier. */
-function singlesFormat(gen: number): string {
-  return gen === 4 || gen >= 6 ? `[Gen ${gen}] Anything Goes` : `[Gen ${gen}] Ubers`;
-}
+/** Every ladder the picker offers, built from `@pkmn/sim`'s pinned Showdown
+ *  format table (`npm run data:formats`) — not a hand-written list, so the names
+ *  are ones the validator knows and a challenge can actually open. */
+/**
+ * Ladders whose whole tier scores below the tuned target: no species in them can
+ * reach `TARGET` ±10%, so the band would empty the box. Measured, not guessed — a
+ * sweep of every offered ladder at target 55 leaves only this one failing (its
+ * 98 allowed species top out near 50, while 55 asks for 49.5). Add an id here if
+ * a ladder's ceiling drops below the band; the player can still switch the band
+ * off for any ladder.
+ */
+const SCORE_EXEMPT_FORMATS = new Set(['gen2zu']);
 
-/** Doubles arrived in Gen 3. Gen 6 keeps Owen's VGC 2016 preset; the others use
- *  the standing Doubles OU ladder. */
-function doublesFormat(gen: number): { name: string; level: number } | null {
-  if (gen <= 2) return null;
-  return gen === 6
-    ? { name: '[Gen 6] VGC 2016', level: 50 }
-    : { name: `[Gen ${gen}] Doubles OU`, level: 100 };
-}
-
-/** Every ladder the picker offers, in generation order. */
-export const SHOWDOWN_FORMATS: ShowdownFormat[] = Array.from({ length: 9 }, (_, index) => index + 1).flatMap(
-  (gen) => {
-    const singles: ShowdownFormat = {
-      id: `gen${gen}singles`,
-      name: singlesFormat(gen),
-      gen,
-      doubles: false,
-      level: 100,
-    };
-    const doubles = doublesFormat(gen);
-    return doubles === null
-      ? [singles]
-      : [
-          singles,
-          {
-            id: gen === 6 ? 'gen6vgc2016' : `gen${gen}doubles`,
-            name: doubles.name,
-            gen,
-            doubles: true,
-            level: doubles.level,
-          },
-        ];
-  },
-);
+export const SHOWDOWN_FORMATS: ShowdownFormat[] = formats.map((format) => ({
+  ...format,
+  forceSkipScore: SCORE_EXEMPT_FORMATS.has(format.id),
+}));
 
 export function formatsForGen(gen: number): ShowdownFormat[] {
   return SHOWDOWN_FORMATS.filter((format) => format.gen === gen);
@@ -103,27 +83,34 @@ export function formatGeneration(settings: Settings): number {
 
 /** The ladder the settings name. A generation with no doubles ladder (Gen 1-2)
  *  falls back to its singles format rather than naming a format that doesn't exist. */
-export function showdownFormat(settings: Settings): ShowdownFormat {
+/** What the generation and game type alone name, ignoring a stored ladder id.
+ *  This is also how a link made before the picker kept the id is read. */
+export function impliedFormat(settings: Settings): ShowdownFormat {
   const formats = formatsForGen(formatGeneration(settings));
   return formats.find((format) => format.doubles === settings.doubles) ?? formats[0];
 }
 
+/** The ladder the settings name. The stored id wins, because a generation and a
+ *  game type cannot tell ZU from OU. */
+export function showdownFormat(settings: Settings): ShowdownFormat {
+  return SHOWDOWN_FORMATS.find((format) => format.id === settings.formatId) ?? impliedFormat(settings);
+}
+
+/** True when the ±10% target band must not gate sets for these settings: the
+ *  player switched it off, or the ladder is one whose ceiling is below the target. */
+export function scoreSkipped(settings: Settings): boolean {
+  return settings.skipScore || showdownFormat(settings).forceSkipScore;
+}
+
 /**
- * The clauses the original could not honour are conditional instead of always
- * disabled: unique items and unique species are guarantees of the generator, so
- * the ruleset only has to loosen them when the settings do. The legendary flags
- * only appear when the settings can actually draft one.
+ * The challenge names the ladder and nothing else. The generator now guarantees
+ * legality against that ladder's own rule table, so the old `! Obtainable`,
+ * `+ Mythical` / `+ Restricted Legendary` relaxations are gone — and so is
+ * `Flat Rules` on singles, which was only there to paper over unbanned picks.
+ * What remains are the two settings the draft league plays with: a series and
+ * open team sheets.
  */
 export function challengeCommand(settings: Settings): string {
   const format = showdownFormat(settings);
-  const flags = [
-    ...(format.doubles ? [] : ['Flat Rules']),
-    'Best Of = 3',
-    ...(settings.legendary.mythical.max > 0 ? ['+ Mythical'] : []),
-    ...(settings.legendary.restricted.max > 0 ? ['+ Restricted Legendary'] : []),
-    ...(settings.itemClause ? [] : ['! Item Clause']),
-    'Force Open Team Sheets',
-    '! Obtainable',
-  ];
-  return `/challenge ${format.name} @@@ ${flags.join(', ')}`;
+  return `/challenge ${format.name} @@@ Best Of = 3, Force Open Team Sheets`;
 }
